@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "lovicsbettercommandblock",
+  "version": "${version}",
+  "name": "Lovic's Better Command Block",
+  "description": "Enhances the command block GUI with a multiline editor, syntax highlighting, presets (.pvic), custom names, in-hand editing, and Alt+C block coordinate copy.",
+  "authors": [
+    "ZhuHongMing"
+  ],
+  "contact": {
+    "sources": "https://github.com/LovrtuaftZ/lovicsbettercommandblock",
+    "issues": "https://github.com/LovrtuaftZ/lovicsbettercommandblock/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/lovicsbettercommandblock/icon.png",
+  "environment": "*",
+  "custom": {
+    "viccolor:studio_button": true
+  },
+  "entrypoints": {
+    "main": [
+      "com.zhuhongming.bettercommandblock.BetterCommandBlockMod"
+    ],
+    "client": [
+      "com.zhuhongming.bettercommandblock.BetterCommandBlockClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "lovicsbettercommandblock.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "~26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "breaks": {
+    "bettercommandblock": "*"
+  }
+}

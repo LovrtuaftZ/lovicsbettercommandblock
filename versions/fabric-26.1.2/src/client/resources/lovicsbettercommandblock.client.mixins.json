@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.zhuhongming.bettercommandblock.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "MultilineTextFieldAccessor",
+    "MultilineTextFieldStringViewAccessor",
+    "LocalPlayerMixin",
+    "ClientPacketListenerMixin",
+    "MinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

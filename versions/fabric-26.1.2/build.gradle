@@ -1,0 +1,52 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+base { archivesName = "lovicsbettercommandblock-${project.minecraft_version}-fabric" }
+
+repositories { mavenCentral() }
+
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        lovicsbettercommandblock {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    testImplementation 'junit:junit:4.13.2'
+}
+
+def modVersion = project.version.toString()
+processResources {
+    filteringCharset = 'UTF-8'
+    inputs.property 'version', modVersion
+    filesMatching('fabric.mod.json') { expand 'version': modVersion }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+sourceSets.test.compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.client.runtimeClasspath
+
+test {
+    // Keep game logs and temporary test data inside this subproject.
+    def sandbox = layout.buildDirectory.dir('test-game')
+    workingDir = sandbox.get().asFile
+    doFirst { workingDir.mkdirs() }
+    systemProperty 'java.io.tmpdir', sandbox.get().asFile.absolutePath
+    jvmArgs '-XX:ActiveProcessorCount=3'
+}

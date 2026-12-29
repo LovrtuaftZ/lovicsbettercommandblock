@@ -29,8 +29,8 @@ import java.util.function.Consumer;
  */
 public final class PresetCommandMultiLineEditBox extends AbstractScrollWidget {
     private static final int CURSOR_INSERT_COLOR = -3092272;
-    private static final int TEXT_COLOR = -2039584;
-    private static final int PLACEHOLDER_TEXT_COLOR = -857677600;
+    private static final int TEXT_COLOR = PresetUi.TEXT;
+    private static final int PLACEHOLDER_TEXT_COLOR = PresetUi.DIM;
     private static final Style UNPARSED_STYLE = Style.EMPTY.withColor(ChatFormatting.RED);
     private static final Style LITERAL_STYLE = Style.EMPTY.withColor(ChatFormatting.GRAY);
     private static final List<Style> ARGUMENT_STYLES = List.of(
@@ -46,6 +46,7 @@ public final class PresetCommandMultiLineEditBox extends AbstractScrollWidget {
     private final MultilineTextField textField;
     private final List<StyledRange> styledRanges = new ArrayList<>();
 
+    private Runnable rejectedPaste = () -> {};
     private Consumer<String> valueListener = value -> {};
     private int frame;
     private boolean hasError;
@@ -122,8 +123,37 @@ public final class PresetCommandMultiLineEditBox extends AbstractScrollWidget {
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
+    public void onRejectedPaste(Runnable action) {
+        rejectedPaste = action;
+    }
+
+    private void pasteCommand(String clipboard) {
+        String original = getValue();
+        int cursor = textField.cursor();
+        int anchor = fieldAccessor().bettercommandblock$getSelectCursor();
+        int start = Math.min(cursor, anchor);
+        int end = Math.max(cursor, anchor);
+        if (clipboard.length() > textField.characterLimit()) {
+            rejectedPaste.run();
+            return;
+        }
+        // Check the whole replacement before touching the selection. Vanilla clips against the old length.
+        String replacement = original.substring(0, start) + clipboard + original.substring(end);
+        if (!CommandPreset.validCommand(replacement)) {
+            rejectedPaste.run();
+            return;
+        }
+        textField.setSelecting(false);
+        textField.setValue(replacement);
+        textField.seekCursor(net.minecraft.client.gui.components.Whence.ABSOLUTE, start + clipboard.length());
+    }
+
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (net.minecraft.client.gui.screens.Screen.isPaste(keyCode)) {
+            pasteCommand(minecraft.keyboardHandler.getClipboard());
+            return true;
+        }
         return this.textField.keyPressed(keyCode);
     }
 
@@ -134,6 +164,23 @@ public final class PresetCommandMultiLineEditBox extends AbstractScrollWidget {
             return true;
         }
         return false;
+    }
+
+    @Override
+    protected void renderBackground(GuiGraphics g) {
+        int x = getX(), y = getY();
+        g.fill(x, y, x + width + 6, y + height, PresetUi.FIELD);
+        g.fill(x, y, x + 1, y + height, isFocused() ? PresetUi.AQUA : PresetUi.EDGE);
+    }
+
+    @Override
+    protected void renderDecorations(GuiGraphics g) {
+        if (!scrollbarVisible()) return;
+        int x = getX() + width + 1;
+        int thumb = Math.max(9, height * height / Math.max(height, getInnerHeight()));
+        int y = getY() + (int) (scrollAmount() * (height - thumb) / Math.max(1, getMaxScrollAmount()));
+        g.fill(x, getY(), x + 3, getY() + height, PresetUi.EDGE);
+        g.fill(x, y, x + 3, y + thumb, isFocused() ? PresetUi.AQUA : PresetUi.DIM);
     }
 
     @Override
@@ -344,4 +391,3 @@ public final class PresetCommandMultiLineEditBox extends AbstractScrollWidget {
 
     private record StyledRange(int start, int end, Style style) {}
 }
-

@@ -4,9 +4,6 @@ import com.zhuhongming.bettercommandblock.api.CommandBlockEntityNameAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -32,7 +29,7 @@ public record SetCommandBlockCustomNamePacket(BlockPos pos, String name) {
         if (!level.isLoaded(packet.pos)) {
             return;
         }
-        if (!player.canUseGameMasterBlocks()) {
+        if (!player.canUseGameMasterBlocks() || !level.mayInteract(player, packet.pos)) {
             return;
         }
         if (player.blockPosition().distSqr(packet.pos) > 64.0D * 64.0D) {
@@ -50,14 +47,6 @@ public record SetCommandBlockCustomNamePacket(BlockPos pos, String name) {
             nameAccessor.bettercommandblock$setStoredCustomName(null);
         } else {
             nameAccessor.bettercommandblock$setStoredCustomName(Component.literal(trimmed));
-        }
-        commandBlockEntity.setChanged();
-        if (level instanceof ServerLevel serverLevel) {
-            ClientboundBlockEntityDataPacket updatePacket =
-                    ClientboundBlockEntityDataPacket.create(commandBlockEntity);
-            for (ServerPlayer trackingPlayer : PlayerLookup.tracking(serverLevel, packet.pos)) {
-                trackingPlayer.connection.send(updatePacket);
-            }
         }
     }
 }

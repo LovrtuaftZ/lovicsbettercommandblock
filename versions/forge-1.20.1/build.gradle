@@ -1,0 +1,191 @@
+buildscript {
+    repositories {
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    }
+    dependencies {
+        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+    }
+}
+
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+}
+
+apply plugin: 'org.spongepowered.mixin'
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
+
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    config "${mod_id}.mixins.json"
+}
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+    accessTransformer = file("src/main/resources/META-INF/accesstransformer.cfg")
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            arg "-mixin.config=${mod_id}.mixins.json"
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+
+        client {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+        }
+
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        data {
+            workingDirectory project.file('run-data')
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
+        }
+    }
+}
+
+// Keep the 1.20.1 GUI, editor, mixins, presets and NBT code in one source tree.
+// Only loader entry points, networking and event hooks differ between loaders.
+def sharedRoot = file('../../src')
+def fabricOnly = [
+        'BetterCommandBlockClient.java',
+        'BetterCommandBlockClientNetworking.java',
+        'BetterCommandBlockMod.java',
+        'BetterCommandBlockNetwork.java',
+        'BlockCoordCopyKeyMappings.java',
+        'CommandBlockItemTooltipHandler.java',
+        'CommandBlockNameOverlay.java',
+        'CommandPresetClientNetworking.java',
+        'CommandPresetInteractionHandler.java',
+        'CommandPresetMenuKeyMappings.java',
+        'CommandSuggestionsListApplyMixin.java',
+        'CommandPresetNetworking.java',
+        'PvicPaths.java',
+] as Set
+// The synthetic outer class field is named differently in Fabric intermediary mappings.
+def forgeSuggestions = tasks.register('prepareForgeSuggestions', Sync) {
+    filteringCharset = 'UTF-8'
+    from(new File(sharedRoot, 'client/java')) {
+        include '**/CommandSuggestionsListApplyMixin.java'
+        filter { String line -> line.replace('field_21615', 'this$0') }
+    }
+    into layout.buildDirectory.dir('generated/forgeSuggestions')
+}
+sourceSets.main.java {
+    srcDir forgeSuggestions
+    srcDir new File(sharedRoot, 'main/java')
+    srcDir new File(sharedRoot, 'client/java')
+    exclude { element -> element.file.toPath().startsWith(sharedRoot.toPath()) && fabricOnly.contains(element.name) }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    from(new File(sharedRoot, 'main/resources')) { include 'assets/**' }
+    def commonMixins = new File(sharedRoot, 'main/resources/lovicsbettercommandblock.mixins.json')
+    def clientMixins = new File(sharedRoot, 'client/resources/lovicsbettercommandblock.client.mixins.json')
+    inputs.files(commonMixins, clientMixins)
+    doLast {
+        def json = new groovy.json.JsonSlurper()
+        def merged = json.parse(commonMixins)
+        merged.client = json.parse(clientMixins).client
+        merged.refmap = mod_id + '.refmap.json'
+        new File(destinationDir, mod_id + '.mixins.json').text =
+                groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(merged)) + '\n'
+    }
+    var replaceProperties = [
+            minecraft_version       : minecraft_version,
+            minecraft_version_range : minecraft_version_range,
+            forge_version           : forge_version,
+            forge_version_range     : forge_version_range,
+            loader_version_range    : loader_version_range,
+            mod_id                  : mod_id,
+            mod_name                : mod_name,
+            mod_license             : mod_license,
+            mod_version             : mod_version,
+            mod_authors             : mod_authors,
+            mod_description         : mod_description,
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
+                'MixinConfigs'            : "${mod_id}.mixins.json"
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifact jar
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/mcmodsrepo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// Keep the regression test isolated from real worlds and user configuration files.
+def compatibilityTest = tasks.register('forgeCompatibilityTest', JavaExec) {
+    group = 'verification'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.zhuhongming.bettercommandblock.ForgeCompatibilityTest'
+    workingDir = layout.buildDirectory.dir('compatibilityTest').get().asFile
+    doFirst { workingDir.mkdirs() }
+}
+tasks.named('check') { dependsOn compatibilityTest }

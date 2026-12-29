@@ -41,9 +41,9 @@ public final class CommandPresetStacks {
     public static ItemStack createPresetStack(CommandPreset preset) {
         ItemStack stack = createIconBackedStack(preset);
         CompoundTag tag = stack.getOrCreateTag();
-        tag.putString(PRESET_NAME_TAG, preset.getName());
+        tag.putString(PRESET_NAME_TAG, preset.lookupKey());
         tag.putBoolean(PRESET_MARKER_TAG, true);
-        stack.setHoverName(Component.literal(preset.getName()));
+        stack.setHoverName(preset.displayName());
         applyGlintAndLore(stack);
         applyCommandBlockItemNbt(stack, preset);
         return stack;
@@ -72,6 +72,9 @@ public final class CommandPresetStacks {
     public static InteractionResult placePresetFromStack(UseOnContext context) {
         Level level = context.getLevel();
         Player player = context.getPlayer();
+        if (player == null || !player.canUseGameMasterBlocks()) {
+            return InteractionResult.FAIL;
+        }
         ItemStack heldStack = context.getItemInHand();
         BlockPlaceContext placeContext = new BlockPlaceContext(context);
         Optional<CommandPreset> optionalPreset = getPreset(heldStack);
@@ -121,7 +124,7 @@ public final class CommandPresetStacks {
                 commandBlockEntity.getCommandBlock().setCommand(preset.getCommand());
                 if (!preset.getName().isBlank()) {
                     ((CommandBlockEntityNameAccessor) commandBlockEntity)
-                            .bettercommandblock$setStoredCustomName(Component.literal(preset.getName()));
+                            .bettercommandblock$setStoredCustomName(preset.displayName());
                 }
                 commandBlockEntity.setChanged();
                 serverLevel.sendBlockUpdated(placePos, commandBlockState, commandBlockState, Block.UPDATE_ALL);

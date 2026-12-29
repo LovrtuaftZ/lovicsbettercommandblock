@@ -59,7 +59,17 @@ public final class CommandBlockItemData {
             return parseStoredDisplayNameString(tag.getString(LEGACY_BCB_DISPLAY_NAME_KEY));
         }
         if (tag.contains(LEGACY_DISPLAY_NAME_KEY, 8)) {
-            return parseStoredDisplayNameString(tag.getString(LEGACY_DISPLAY_NAME_KEY));
+            String legacy = tag.getString(LEGACY_DISPLAY_NAME_KEY);
+            // Forge 1.0 wrote the vanilla CustomName key as a serialized component.
+            String json = legacy.stripLeading();
+            if (json.startsWith("{") || json.startsWith("[") || json.startsWith("\"")) {
+                try {
+                    return normalizeCustomDisplayName(Component.Serializer.fromJson(json));
+                } catch (com.google.gson.JsonParseException | IllegalArgumentException ignored) {
+                    // Some older stacks stored literal text here.
+                }
+            }
+            return parseStoredDisplayNameString(legacy);
         }
         return null;
     }
@@ -79,9 +89,6 @@ public final class CommandBlockItemData {
     private static Component parseStoredDisplayNameString(String raw) {
         if (raw.isEmpty()) {
             return null;
-        }
-        if (raw.startsWith("{")) {
-            return normalizeCustomDisplayName(Component.Serializer.fromJson(raw));
         }
         return normalizeCustomDisplayName(Component.literal(raw));
     }

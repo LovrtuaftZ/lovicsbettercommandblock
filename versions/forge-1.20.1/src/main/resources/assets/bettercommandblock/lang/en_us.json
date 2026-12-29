@@ -1,0 +1,7 @@
+{
+  "key.categories.bettercommandblock": "Better Command Block",
+  "key.bettercommandblock.open_preset_menu": "Open Command Presets",
+  "bettercommandblock.preset.unsupported": "This server does not support command presets. Please update Better Command Block on the server.",
+  "bettercommandblock.preset.missing": "This preset is missing on the server.",
+  "bettercommandblock.preset.too_long": "Preset names cannot be longer than 128 characters."
+}

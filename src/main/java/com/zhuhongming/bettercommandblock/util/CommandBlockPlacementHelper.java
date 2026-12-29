@@ -1,13 +1,9 @@
 package com.zhuhongming.bettercommandblock.util;
 
 import com.zhuhongming.bettercommandblock.api.CommandBlockEntityNameAccessor;
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -21,7 +17,7 @@ public final class CommandBlockPlacementHelper {
 
     public static void applyItemStackToPlacedBlock(
             Level level, BlockPos pos, @Nullable Player player, ItemStack stack) {
-        if (!CommandBlockItemData.isBlockItem(stack)) {
+        if (player == null || !player.canUseGameMasterBlocks() || !CommandBlockItemData.isBlockItem(stack)) {
             return;
         }
 
@@ -46,18 +42,5 @@ public final class CommandBlockPlacementHelper {
         }
 
         commandBlockEntity.setChanged();
-
-        if (!level.isClientSide() && level instanceof ServerLevel serverLevel) {
-            ClientboundBlockEntityDataPacket updatePacket =
-                    ClientboundBlockEntityDataPacket.create(commandBlockEntity);
-            if (player instanceof ServerPlayer placer) {
-                placer.connection.send(updatePacket);
-            }
-            for (ServerPlayer trackingPlayer : PlayerLookup.tracking(serverLevel, pos)) {
-                if (player == null || trackingPlayer != player) {
-                    trackingPlayer.connection.send(updatePacket);
-                }
-            }
-        }
     }
 }

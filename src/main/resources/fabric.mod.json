@@ -9,12 +9,15 @@
   ],
   "contact": {
     "homepage": "https://modrinth.com/project/lovics-better-command-block",
-    "sources": "https://modrinth.com/project/lovics-better-command-block/source",
-    "issues": "https://modrinth.com/project/lovics-better-command-block/issues"
+    "sources": "https://github.com/LovrtuaftZ/lovicsbettercommandblock",
+    "issues": "https://github.com/LovrtuaftZ/lovicsbettercommandblock/issues"
   },
   "license": "MIT",
   "icon": "assets/${mod_id}/icon.png",
   "environment": "*",
+  "custom": {
+    "viccolor:studio_button": true
+  },
   "entrypoints": {
     "main": ["com.zhuhongming.bettercommandblock.BetterCommandBlockMod"],
     "client": ["com.zhuhongming.bettercommandblock.BetterCommandBlockClient"]

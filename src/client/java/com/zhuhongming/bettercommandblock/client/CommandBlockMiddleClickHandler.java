@@ -36,7 +36,7 @@ public final class CommandBlockMiddleClickHandler {
         }
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (player == null || minecraft.screen != null || minecraft.getOverlay() != null) {
+        if (player == null || !player.canUseGameMasterBlocks() || minecraft.screen != null || minecraft.getOverlay() != null) {
             return false;
         }
         return resolveEditedHand(player) != null;

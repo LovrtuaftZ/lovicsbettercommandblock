@@ -14,13 +14,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(CommandBlockItemEditScreen.class)
 public abstract class CommandBlockItemEditScreenMixin {
 
-    @Shadow
+    @Shadow(remap = false)
     private CycleButton<CommandBlockEntity.Mode> modeButton;
 
-    @Shadow
+    @Shadow(remap = false)
     private CycleButton<Boolean> conditionalButton;
 
-    @Shadow
+    @Shadow(remap = false)
     private CycleButton<Boolean> autoexecButton;
 
     @Inject(method = "init", at = @At("TAIL"))
@@ -32,15 +32,6 @@ public abstract class CommandBlockItemEditScreenMixin {
                     editor.bettercommandblock$getSavedMode(),
                     editor.bettercommandblock$getSavedConditional(),
                     editor.bettercommandblock$getSavedAutomatic());
-            if (this.modeButton != null) {
-                this.modeButton.setValue(editor.bettercommandblock$getSavedMode());
-            }
-            if (this.conditionalButton != null) {
-                this.conditionalButton.setValue(editor.bettercommandblock$getSavedConditional());
-            }
-            if (this.autoexecButton != null) {
-                this.autoexecButton.setValue(editor.bettercommandblock$getSavedAutomatic());
-            }
         }
         editor.bettercommandblock$applyExportReturnRestore();
         CommandBlockScreenLayouts.relayoutModeButtons(

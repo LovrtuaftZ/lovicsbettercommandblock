@@ -1,5 +1,6 @@
 package com.zhuhongming.bettercommandblock.client.widget;
 
+import static com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -15,22 +16,23 @@ import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 public class BetterSuggestionPane extends AbstractWidget {
-    private static final int BG_COLOR = 0xCC1F1F1F;
-    private static final int TRACK_COLOR = 0x553D3D3D;
-    private static final int THUMB_COLOR = 0xAA8A8A8A;
-    private static final int TEXT_COLOR = 0xEDEDED;
-    private static final int SCROLLBAR_SIZE = 6;
+    private static final int BG_COLOR = FIELD;
+    private static final int TRACK_COLOR = EDGE;
+    private static final int THUMB_COLOR = MUTED;
+    private static final int TEXT_COLOR = TEXT;
+    private static final int SCROLLBAR_SIZE = 4;
     private static final int PADDING = 4;
-    private static final int LINE_HEIGHT = 10;
-    private static final int SELECT_BG_COLOR = 0xA07A6400;
-    private static final int SELECT_TEXT_COLOR = 0xFFFF55;
-    private static final int HOVER_BG_COLOR = 0x66444444;
-    private static final int HOVER_TEXT_COLOR = 0xF0F0F0;
+    private static final int LINE_HEIGHT = 11;
+    private static final int SELECT_BG_COLOR = ACTIVE;
+    private static final int SELECT_TEXT_COLOR = AQUA;
+    private static final int HOVER_BG_COLOR = HOVER;
+    private static final int HOVER_TEXT_COLOR = TEXT;
     private static final long HAND_CURSOR =
             GLFW.glfwCreateStandardCursor(GLFW.GLFW_HAND_CURSOR);
 
     private final Font font;
     private final List<String> lines = new ArrayList<>();
+    private int contentWidth = 2 * PADDING;
     private int scrollX;
     private int scrollY;
     private int selectedIndex = -1;
@@ -46,8 +48,14 @@ public class BetterSuggestionPane extends AbstractWidget {
     }
 
     public void setSuggestions(List<String> suggestions) {
+        if (this.lines.equals(suggestions)) return;
         this.lines.clear();
         this.lines.addAll(suggestions);
+        this.contentWidth = 2 * PADDING;
+        for (String line : this.lines) {
+            this.contentWidth = Math.max(this.contentWidth, this.font.width(line) + 2 * PADDING);
+        }
+        this.selectedIndex = -1;
         PaneLayout layout = this.layout();
         this.scrollX = Mth.clamp(this.scrollX, 0, this.maxScrollX(layout));
         this.scrollY = Mth.clamp(this.scrollY, 0, this.maxScrollY(layout));
@@ -55,6 +63,8 @@ public class BetterSuggestionPane extends AbstractWidget {
 
     public void clear() {
         this.lines.clear();
+        this.contentWidth = 2 * PADDING;
+        this.resetInteractionState();
         this.scrollX = 0;
         this.scrollY = 0;
         this.selectedIndex = -1;
@@ -97,7 +107,7 @@ public class BetterSuggestionPane extends AbstractWidget {
 
     @Override
     public void updateWidgetNarration(NarrationElementOutput narrationElementOutput) {
-        narrationElementOutput.add(NarratedElementType.TITLE, Component.literal("Suggestions"));
+        narrationElementOutput.add(NarratedElementType.TITLE, Component.translatable("bettercommandblock.studio.suggestions"));
     }
 
     @Override
@@ -127,20 +137,13 @@ public class BetterSuggestionPane extends AbstractWidget {
             guiGraphics.fill(this.getX() + 1, selectedY - 1, contentRight - 1, selectedY + LINE_HEIGHT, SELECT_BG_COLOR);
         }
 
-        int drawY = this.getY() + PADDING - this.scrollY;
-        int index = 0;
-        for (String line : this.lines) {
-            if (drawY > this.getY() - LINE_HEIGHT && drawY < contentBottom + LINE_HEIGHT) {
-                int color = TEXT_COLOR;
-                if (index == this.selectedIndex) {
-                    color = SELECT_TEXT_COLOR;
-                } else if (index == this.hoveredIndex) {
-                    color = HOVER_TEXT_COLOR;
-                }
-                guiGraphics.drawString(this.font, line, this.getX() + PADDING - this.scrollX, drawY, color);
-            }
+        int first = Math.max(0, (this.scrollY - PADDING) / LINE_HEIGHT);
+        int drawY = lineY + first * LINE_HEIGHT;
+        for (int index = first; index < this.lines.size() && drawY < contentBottom; index++) {
+            int color = index == this.selectedIndex ? SELECT_TEXT_COLOR
+                    : index == this.hoveredIndex ? HOVER_TEXT_COLOR : TEXT_COLOR;
+            guiGraphics.drawString(this.font, this.lines.get(index), this.getX() + PADDING - this.scrollX, drawY, color, false);
             drawY += LINE_HEIGHT;
-            index++;
         }
         guiGraphics.disableScissor();
 
@@ -204,7 +207,7 @@ public class BetterSuggestionPane extends AbstractWidget {
         int contentY0 = this.getY();
         int contentY1 = this.getY() + layout.contentHeight;
         if (mx >= contentX0 && mx < contentX1 && my >= contentY0 && my < contentY1) {
-            int lineIndex = (my - this.getY() - PADDING + this.scrollY) / LINE_HEIGHT;
+            int lineIndex = Math.floorDiv(my - this.getY() - PADDING + this.scrollY, LINE_HEIGHT);
             if (lineIndex >= 0 && lineIndex < this.lines.size()) {
                 this.setSelectedIndex(lineIndex);
                 this.clickSuggestionListener.accept(lineIndex);
@@ -243,7 +246,7 @@ public class BetterSuggestionPane extends AbstractWidget {
             return false;
         }
         PaneLayout layout = this.layout();
-        int step = 10;
+        int step = LINE_HEIGHT;
         if (Screen.hasControlDown()) {
             this.scrollX = Mth.clamp(this.scrollX - (int) (scrollDelta * step), 0, this.maxScrollX(layout));
         } else {
@@ -256,20 +259,12 @@ public class BetterSuggestionPane extends AbstractWidget {
         return PADDING * 2 + this.lines.size() * LINE_HEIGHT;
     }
 
-    private int maxLineWidth() {
-        int max = 0;
-        for (String line : this.lines) {
-            max = Math.max(max, this.font.width(line));
-        }
-        return PADDING * 2 + max;
-    }
-
     private int maxScrollY(PaneLayout layout) {
         return Math.max(0, this.totalContentHeight() - layout.contentHeight);
     }
 
     private int maxScrollX(PaneLayout layout) {
-        return Math.max(0, this.maxLineWidth() - layout.contentWidth);
+        return Math.max(0, this.contentWidth - layout.contentWidth);
     }
 
     private void ensureSelectedVisible(PaneLayout layout) {
@@ -305,7 +300,7 @@ public class BetterSuggestionPane extends AbstractWidget {
     }
 
     private int horizontalThumbWidth(PaneLayout layout) {
-        int total = this.maxLineWidth();
+        int total = this.contentWidth;
         int view = layout.contentWidth;
         if (total <= 0) {
             return view;
@@ -324,7 +319,7 @@ public class BetterSuggestionPane extends AbstractWidget {
 
     private PaneLayout layout() {
         int totalHeight = this.totalContentHeight();
-        int maxWidth = this.maxLineWidth();
+        int maxWidth = this.contentWidth;
         boolean showV = totalHeight > this.height;
         int contentWidth = this.width - (showV ? SCROLLBAR_SIZE : 0);
         boolean showH = maxWidth > contentWidth;
@@ -384,7 +379,7 @@ public class BetterSuggestionPane extends AbstractWidget {
         if (mouseY < this.getY() || mouseY >= this.getY() + layout.contentHeight) {
             return -1;
         }
-        int lineIndex = (mouseY - this.getY() - PADDING + this.scrollY) / LINE_HEIGHT;
+        int lineIndex = Math.floorDiv(mouseY - this.getY() - PADDING + this.scrollY, LINE_HEIGHT);
         if (lineIndex >= 0 && lineIndex < this.lines.size()) {
             return lineIndex;
         }
