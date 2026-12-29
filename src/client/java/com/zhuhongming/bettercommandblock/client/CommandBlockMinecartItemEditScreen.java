@@ -3,6 +3,7 @@ package com.zhuhongming.bettercommandblock.client;
 import com.zhuhongming.bettercommandblock.api.AbstractCommandBlockEditScreenAccess;
 import com.zhuhongming.bettercommandblock.api.CommandBlockItemEditScreenAccess;
 import com.zhuhongming.bettercommandblock.util.CommandBlockItemData;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractCommandBlockEditScreen;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -10,19 +11,24 @@ import net.minecraft.world.level.BaseCommandBlock;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 
 public class CommandBlockMinecartItemEditScreen extends AbstractCommandBlockEditScreen
-        implements CommandBlockItemEditScreenAccess {
+        implements CommandBlockItemEditScreenAccess, CommandBlockItemInventorySync.Editor {
 
-    private final InteractionHand editedHand;
+    private final CommandBlockItemInventorySync target;
     private final ItemStackCommandBlock commandBlock;
 
     public CommandBlockMinecartItemEditScreen(InteractionHand hand) {
-        this.editedHand = hand;
-        this.commandBlock = new ItemStackCommandBlock(net.minecraft.client.Minecraft.getInstance());
+        this.target = new CommandBlockItemInventorySync(Minecraft.getInstance(), hand);
+        this.commandBlock = new ItemStackCommandBlock(Minecraft.getInstance());
+    }
+
+    @Override
+    public CommandBlockItemInventorySync bettercommandblock$target() {
+        return this.target;
     }
 
     @Override
     public ItemStack bettercommandblock$getEditedItemStack() {
-        return this.minecraft.player.getItemInHand(this.editedHand);
+        return this.target.snapshot();
     }
 
     @Override
@@ -74,6 +80,6 @@ public class CommandBlockMinecartItemEditScreen extends AbstractCommandBlockEdit
                 false,
                 false,
                 customName);
-        CommandBlockItemInventorySync.applyEditedStack(this.minecraft, this.editedHand, updated);
+        this.target.applyEditedStack(this.minecraft, updated);
     }
 }

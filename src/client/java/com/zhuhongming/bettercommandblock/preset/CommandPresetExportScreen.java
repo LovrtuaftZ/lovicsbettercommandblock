@@ -5,8 +5,6 @@ import com.google.gson.GsonBuilder;
 import com.zhuhongming.bettercommandblock.preset.CommandPresetExportContext;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -17,10 +15,10 @@ import net.minecraft.world.item.Items;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import java.io.IOException;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -29,215 +27,159 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class CommandPresetExportScreen extends Screen {
-
-    private static final int BG_COLOR = 0xD92A2A2A;
-    private static final int BUTTON_COLOR = 0x00000000;
-    private static final int BUTTON_HOVER_COLOR = 0x663F3F3F;
-    private static final int TEXT_WHITE = 0xFFFFFFFF;
-    private static final int TEXT_BLUE = 0xFF8FB7FF;
-    private static final int TEXT_GRAY = 0xFF9A9A9A;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-
+    private static final int LIMIT = 32_500;
+    private static final String PREFIX = "screen.lovicsbettercommandblock.preset_export.";
     private final Screen parent;
-    private final CommandPresetExportContext exportContext;
     private final List<ResourceLocation> minecraftItemIds = new ArrayList<>();
+    private final Map<ResourceLocation, String> iconLocalizedNameMap = new HashMap<>();
 
     private EditBox fileNameField;
     private PresetCommandMultiLineEditBox commandField;
     private EditBox iconSearchField;
-    private int iconIndex = 0;
-    private String blockType = "pulse";
-    private boolean conditional = false;
-    private boolean alwaysActive = false;
-    private String tag = CommandPreset.TAG_PATTERN;
-
-    private int panelX;
-    private int panelY;
-    private int panelWidth;
-    private int panelHeight;
-    private int viewportTop;
-    private int viewportHeight;
-    private int contentHeight;
-    private double scrollAmount;
-    private boolean draggingScrollBar;
-    private int scrollDragOffset;
-
-    private FlatActionButton blockTypeButton;
-    private FlatActionButton conditionalButton;
-    private FlatActionButton modeButton;
-    private FlatActionButton tagButton;
     private PresetIconGridWidget iconGridWidget;
-    private FlatActionButton exportButton;
-    private FlatActionButton backButton;
-    private final Map<AbstractWidget, Integer> scrollableWidgetY = new HashMap<>();
-    private final Map<ResourceLocation, String> iconLocalizedNameMap = new HashMap<>();
+    private int panelX, panelY, panelWidth, panelHeight, iconIndex;
+    private String initialName = "", initialCommand = "";
+    private String blockType = "pulse";
+    private boolean conditional, alwaysActive;
+    private String tag = CommandPreset.TAG_PATTERN;
+    private Component status;
+    private boolean error;
 
     public CommandPresetExportScreen(Screen parent) {
         this(parent, CommandPresetExportContext.empty());
     }
 
-    public CommandPresetExportScreen(Screen parent, CommandPresetExportContext exportContext) {
-        super(Component.translatable("screen.lovicsbettercommandblock.preset_export.title"));
+    public CommandPresetExportScreen(Screen parent, CommandPresetExportContext context) {
+        super(label("title"));
         this.parent = parent;
-        this.exportContext = exportContext == null ? CommandPresetExportContext.empty() : exportContext;
+        if (context == null) context = CommandPresetExportContext.empty();
+        initialName = sanitizeFileName(context.name());
+        initialCommand = context.command();
+        blockType = context.blockType();
+        conditional = context.conditional();
+        alwaysActive = context.alwaysActive();
+    }
+
+    private static Component label(String key, Object... args) {
+        return Component.translatable(PREFIX + key, args);
+    }
+
+    private Component tagLabel() {
+        return Component.translatable("screen.lovicsbettercommandblock.preset_menu.tag." + tag);
     }
 
     @Override
     protected void init() {
-        super.init();
-        panelWidth = Math.min(468, this.width - 40);
-        panelHeight = Math.min(320, this.height - 40);
-        panelX = (this.width - panelWidth) / 2;
-        panelY = (this.height - panelHeight) / 2;
-        viewportTop = panelY + 34;
-        viewportHeight = panelHeight - 48;
-        contentHeight = 456;
-        scrollAmount = clampScroll(scrollAmount);
-        scrollableWidgetY.clear();
+        if (fileNameField != null) initialName = fileNameField.getValue();
+        if (commandField != null) initialCommand = commandField.getValue();
+        String query = iconSearchField == null ? "" : iconSearchField.getValue();
+        ResourceLocation selected = iconGridWidget == null ? null : iconGridWidget.getSelectedIconId();
+        panelWidth = Math.min(496, width - 20);
+        panelHeight = Math.min(366, height - 16);
+        panelX = (width - panelWidth) / 2;
+        panelY = (height - panelHeight) / 2;
+        int left = panelX + 14, span = panelWidth - 28, right = left + span;
+        int footer = panelY + panelHeight - 31;
+        int commandHeight = Math.max(40, (panelHeight - 118) * 2 / 5);
+        int controls = panelY + 62 + commandHeight;
+        int column = (span - 12) / 4;
+        int gridTop = controls + 44;
 
-        collectMinecraftItems();
-
-        fileNameField = new EditBox(this.font, panelX + 120, viewportTop + 8, panelWidth - 154, 18, Component.literal("file_name"));
-        fileNameField.setValue(sanitizeFileName(exportContext.name()));
-        commandField = new PresetCommandMultiLineEditBox(
-                this.minecraft,
-                this.font,
-                panelX + 120,
-                viewportTop + 32,
-                panelWidth - 154,
-                78,
-                Component.literal("输入完整指令"),
-                Component.literal("command"));
-        commandField.setValue(exportContext.command());
-        commandField.setCharacterLimit(2048);
-        blockType = exportContext.blockType();
-        conditional = exportContext.conditional();
-        alwaysActive = exportContext.alwaysActive();
-        addScrollableWidget(fileNameField, 8);
-        addScrollableWidget(commandField, 32);
-
-        blockTypeButton = new FlatActionButton(panelX + 120, viewportTop + 116, 108, 18, Component.literal("方块:" + blockType), b -> {
+        addRenderableWidget(new PresetUi.Action(panelX + panelWidth - 26, panelY + 4, 19, 17,
+                Component.literal("×"), b -> onClose()).tab(() -> false).hint(Component.translatable("gui.back")));
+        fileNameField = field(left, panelY + 32, span, label("name"), 128, initialName);
+        commandField = addRenderableWidget(new PresetCommandMultiLineEditBox(minecraft, font,
+                left, panelY + 57, span - 6, commandHeight, label("command"), label("command")));
+        // Keep an overflow character so a pasted command cannot silently become a shorter valid one.
+        commandField.setCharacterLimit(LIMIT + 1);
+        commandField.setValue(initialCommand);
+        commandField.setValueListener(value -> status = null);
+        commandField.onRejectedPaste(() -> showError(Component.translatable("bettercommandblock.studio.invalid_command")));
+        addRenderableWidget(new PresetUi.Action(left, controls, column, 18, label(blockType), b -> {
             blockType = nextBlockType(blockType);
-            b.setMessage(Component.literal("方块:" + blockType));
-        });
-        addScrollableWidget(blockTypeButton, 116);
-
-        conditionalButton = new FlatActionButton(panelX + 232, viewportTop + 116, 70, 18, Component.literal("条件:" + (conditional ? "是" : "否")), b -> {
+            b.setMessage(label(blockType));
+        }));
+        addRenderableWidget(new PresetUi.Action(left + column + 4, controls, column, 18,
+                label(conditional ? "if" : "always"), b -> {
             conditional = !conditional;
-            b.setMessage(Component.literal("条件:" + (conditional ? "是" : "否")));
-        });
-        addScrollableWidget(conditionalButton, 116);
-
-        modeButton = new FlatActionButton(panelX + 306, viewportTop + 116, 78, 18, Component.literal(alwaysActive ? "模式:常开" : "模式:红石"), b -> {
+            b.setMessage(label(conditional ? "if" : "always"));
+        }));
+        addRenderableWidget(new PresetUi.Action(left + (column + 4) * 2, controls, column, 18,
+                label(alwaysActive ? "auto" : "redstone"), b -> {
             alwaysActive = !alwaysActive;
-            b.setMessage(Component.literal(alwaysActive ? "模式:常开" : "模式:红石"));
-        });
-        addScrollableWidget(modeButton, 116);
-
-        tagButton = new FlatActionButton(
-                panelX + 120,
-                viewportTop + 140,
-                92,
-                18,
-                Component.literal("类型:" + CommandPreset.tagDisplayLabel(tag)),
-                b -> {
+            b.setMessage(label(alwaysActive ? "auto" : "redstone"));
+        }));
+        int tagX = left + (column + 4) * 3;
+        addRenderableWidget(new PresetUi.Action(tagX, controls, right - tagX, 18, tagLabel(), b -> {
             tag = CommandPreset.cycleExportTag(tag);
-            b.setMessage(Component.literal("类型:" + CommandPreset.tagDisplayLabel(tag)));
-        });
-        addScrollableWidget(tagButton, 140);
+            b.setMessage(tagLabel());
+        }).hint(label("tag")));
+        iconSearchField = field(left, controls + 22, span, label("icon"), 64, query);
+        if (minecraftItemIds.isEmpty()) collectMinecraftItems();
+        iconGridWidget = addRenderableWidget(new PresetIconGridWidget(
+                left, gridTop, span - 6, footer - gridTop - 5, minecraftItemIds, iconIndex));
+        filterIcons(selected == null ? iconGridWidget.getSelectedIconId() : selected);
+        iconSearchField.setResponder(ignored -> filterIcons(iconGridWidget.getSelectedIconId()));
 
-        iconGridWidget = new PresetIconGridWidget(
-                panelX + 120,
-                viewportTop + 188,
-                panelWidth - 154,
-                150,
-                minecraftItemIds,
-                iconIndex);
-        iconSearchField = new EditBox(this.font, panelX + 120, viewportTop + 166, panelWidth - 154, 18, Component.literal("icon_search"));
-        iconSearchField.setValue("");
-        iconSearchField.setResponder(value -> refreshIconFilter());
-        addScrollableWidget(iconSearchField, 166);
-        addScrollableWidget(iconGridWidget, 188);
-
-        exportButton = new FlatActionButton(panelX + panelWidth - 180, viewportTop + 374, 80, 20, Component.literal("确认导出"), b -> exportPreset());
-        backButton = new FlatActionButton(panelX + panelWidth - 90, viewportTop + 374, 70, 20, Component.literal("返回"), b -> onClose());
-        addScrollableWidget(exportButton, 374);
-        addScrollableWidget(backButton, 374);
-
-        refreshIconFilter();
-        applyScrollLayout();
+        addRenderableWidget(new PresetUi.Action(right - 149, footer + 6, 62, 19,
+                Component.translatable("gui.back"), b -> onClose()));
+        addRenderableWidget(new PresetUi.Action(right - 82, footer + 6, 82, 19,
+                label("confirm"), b -> exportPreset()).primary().hint(label("folder")));
+        setInitialFocus(fileNameField);
     }
 
-    private void addScrollableWidget(AbstractWidget widget, int contentY) {
-        this.addRenderableWidget(widget);
-        scrollableWidgetY.put(widget, contentY);
+    private EditBox field(int x, int y, int w, Component caption, int limit, String value) {
+        EditBox field = new EditBox(font, x + 63, y + 5, w - 70, 12, caption);
+        field.setBordered(false);
+        field.setMaxLength(limit);
+        field.setTextColor(PresetUi.TEXT);
+        field.setValue(value);
+        return addRenderableWidget(field);
     }
 
-    private void applyScrollLayout() {
-        int viewportBottom = viewportTop + viewportHeight;
-        int offset = (int) Math.round(scrollAmount);
-        for (Map.Entry<AbstractWidget, Integer> entry : scrollableWidgetY.entrySet()) {
-            AbstractWidget widget = entry.getKey();
-            int y = viewportTop + entry.getValue() - offset;
-            widget.setY(y);
-            boolean visible = y + widget.getHeight() >= viewportTop && y <= viewportBottom;
-            widget.visible = visible;
-            widget.active = visible;
-        }
+    private void drawField(GuiGraphics g, EditBox field) {
+        int x = panelX + 14, y = field.getY() - 5, right = panelX + panelWidth - 14;
+        g.fill(x, y, x + 56, y + 19, PresetUi.PANEL);
+        g.fill(x + 56, y, right, y + 19, PresetUi.FIELD);
+        g.fill(x + 56, y, x + 57, y + 19, field.isFocused() ? PresetUi.AQUA : PresetUi.EDGE);
+        g.drawString(font, field.getMessage(), x + 6, y + 5, PresetUi.MUTED, false);
     }
 
-    private double maxScroll() {
-        return Math.max(0, contentHeight - viewportHeight);
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        PresetUi.backdrop(g, width, height);
+        int length = commandField.getValue().length();
+        PresetUi.panel(g, font, panelX, panelY, panelWidth, panelHeight, title, length + " / " + LIMIT);
+        drawField(g, fileNameField);
+        drawField(g, iconSearchField);
+        int bottom = panelY + panelHeight;
+        g.fill(panelX, bottom - 31, panelX + panelWidth, bottom, PresetUi.PANEL);
+        g.fill(panelX, bottom - 31, panelX + panelWidth, bottom - 30, PresetUi.EDGE);
+        Component hint = status == null ? label("format") : status;
+        if (length > LIMIT) hint = label("too_long", LIMIT);
+        g.drawString(font, PresetUi.fit(font, hint.getString(), panelWidth - 184),
+                panelX + 14, bottom - 19, (error && status != null) || length > LIMIT ? 0xFFFF9EAE : PresetUi.MUTED, false);
+        super.render(g, mouseX, mouseY, partialTick);
     }
 
-    private double clampScroll(double value) {
-        return Math.max(0, Math.min(maxScroll(), value));
+    @Override
+    public void tick() {
+        fileNameField.tick();
+        commandField.tick();
+        iconSearchField.tick();
     }
 
-    private void setScrollAmount(double value) {
-        scrollAmount = clampScroll(value);
-        applyScrollLayout();
+    @Override
+    public void onClose() {
+        if (minecraft != null) minecraft.setScreen(parent);
     }
 
-    private int scrollbarX() {
-        return panelX + panelWidth - 12;
+    @Override
+    public boolean isPauseScreen() {
+        return false;
     }
 
-    private int scrollbarWidth() {
-        return 6;
-    }
-
-    private int scrollbarThumbHeight() {
-        if (maxScroll() <= 0) {
-            return viewportHeight;
-        }
-        int height = (int) Math.round((viewportHeight * viewportHeight) / (double) contentHeight);
-        return Math.max(24, Math.min(viewportHeight, height));
-    }
-
-    private int scrollbarThumbY() {
-        if (maxScroll() <= 0) {
-            return viewportTop;
-        }
-        int travel = viewportHeight - scrollbarThumbHeight();
-        return viewportTop + (int) Math.round((scrollAmount / maxScroll()) * travel);
-    }
-
-    private boolean isOverScrollbar(double mouseX, double mouseY) {
-        int x = scrollbarX();
-        return mouseX >= x && mouseX <= x + scrollbarWidth()
-                && mouseY >= viewportTop && mouseY <= viewportTop + viewportHeight;
-    }
-
-    private boolean isOverThumb(double mouseX, double mouseY) {
-        int x = scrollbarX();
-        int thumbY = scrollbarThumbY();
-        int thumbH = scrollbarThumbHeight();
-        return mouseX >= x && mouseX <= x + scrollbarWidth()
-                && mouseY >= thumbY && mouseY <= thumbY + thumbH;
-    }
-
-    @SuppressWarnings("deprecation")
     private void collectMinecraftItems() {
         minecraftItemIds.clear();
         iconLocalizedNameMap.clear();
@@ -258,106 +200,84 @@ public final class CommandPresetExportScreen extends Screen {
         iconIndex = preferred >= 0 ? preferred : 0;
     }
 
-    private void refreshIconFilter() {
-        if (iconGridWidget == null) {
-            return;
-        }
-        ResourceLocation previous = iconGridWidget.getSelectedIconId();
-        String query = iconSearchField == null ? "" : iconSearchField.getValue().trim().toLowerCase(Locale.ROOT);
+    private void filterIcons(ResourceLocation previous) {
+        String query = iconSearchField.getValue().trim().toLowerCase(Locale.ROOT);
         List<ResourceLocation> filtered = new ArrayList<>();
         for (ResourceLocation id : minecraftItemIds) {
-            if (query.isEmpty()) {
-                filtered.add(id);
-                continue;
-            }
-            String idText = id.toString().toLowerCase(Locale.ROOT);
-            String localized = iconLocalizedNameMap.getOrDefault(id, "");
-            if (idText.contains(query) || localized.contains(query)) {
+            if (query.isEmpty() || id.toString().contains(query)
+                    || iconLocalizedNameMap.getOrDefault(id, "").contains(query)) {
                 filtered.add(id);
             }
-        }
-        if (filtered.isEmpty()) {
-            filtered.addAll(minecraftItemIds);
         }
         iconGridWidget.setIconIds(filtered, previous);
     }
 
     private void exportPreset() {
         String fileName = sanitizeFileName(fileNameField.getValue());
-        String command = commandField.getValue() == null ? "" : commandField.getValue().trim();
-        if (fileName.isBlank()) {
-            showError("文件名不能为空，只能包含小写字母/数字/_/-");
+        String command = commandField.getValue();
+        if (command.length() > LIMIT) {
+            showError(label("too_long", LIMIT));
             return;
         }
-        if (command.isBlank()) {
-            showError("指令内容不能为空");
+        if (!CommandPreset.validCommand(command)) {
+            showError(Component.translatable("bettercommandblock.studio.invalid_command"));
             return;
         }
+        if (fileName.isBlank() || command.isBlank()) {
+            showError(label("empty"));
+            return;
+        }
+        Path folder = PresetExportHistory.loadLastDirectory();
+        if (folder == null || !Files.isDirectory(folder)) folder = CommandPresetManager.getCustomPresetDir();
+        String selected = TinyFileDialogs.tinyfd_selectFolderDialog(
+                label("folder").getString(), folder.toAbsolutePath().toString());
+        if (selected == null || selected.isBlank()) return;
+        try {
+            savePreset(Path.of(selected), fileName, command.trim());
+        } catch (IOException | java.nio.file.InvalidPathException exception) {
+            showError(label("failed", exception.getMessage()));
+        }
+    }
 
-        Path initialDir = PresetExportHistory.loadLastDirectory();
-        if (initialDir == null) {
-            initialDir = CommandPresetManager.getCustomPresetDir();
-        }
-        Path selectedDirectory = chooseDirectory(initialDir);
-        if (selectedDirectory == null) {
-            return;
-        }
-
-        ResourceLocation iconId = getSelectedIconId();
+    private void savePreset(Path folder, String name, String command) throws IOException {
+        Path output = folder.resolve(name + ".pvic");
+        if (Files.exists(output) && !TinyFileDialogs.tinyfd_messageBox(
+                label("title").getString(), label("replace", output.getFileName().toString()).getString(),
+                "yesno", "warning", false)) return;
         ExportPresetData data = new ExportPresetData();
-        data.name = fileName;
+        data.name = name;
         data.command = command;
         data.blockType = blockType;
-        data.icon = iconId.toString();
+        data.icon = iconGridWidget.getSelectedIconId().toString();
         data.tag = tag;
         data.conditional = conditional;
         data.alwaysActive = alwaysActive;
 
+        Files.createDirectories(folder);
+        Path temp = Files.createTempFile(folder, ".pvic-", ".tmp");
         try {
-            Files.createDirectories(selectedDirectory);
-            Path output = selectedDirectory.resolve(fileName + ".pvic");
-            try (Writer writer = Files.newBufferedWriter(output, StandardCharsets.UTF_8)) {
-                GSON.toJson(data, writer);
+            Files.writeString(temp, GSON.toJson(data), StandardCharsets.UTF_8);
+            try {
+                Files.move(temp, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                Files.move(temp, output, StandardCopyOption.REPLACE_EXISTING);
             }
-            PresetExportHistory.saveLastDirectory(selectedDirectory);
-            if (minecraft != null && minecraft.player != null) {
-                minecraft.player.displayClientMessage(
-                        Component.literal("已导出: " + output).withStyle(ChatFormatting.GREEN),
-                        false);
-            }
-        } catch (IOException exception) {
-            showError("导出失败: " + exception.getMessage());
+        } finally {
+            Files.deleteIfExists(temp);
         }
-    }
-
-    private Path chooseDirectory(Path initialDir) {
-        String defaultPath;
-        if (initialDir != null && Files.isDirectory(initialDir)) {
-            defaultPath = initialDir.toAbsolutePath().toString();
-        } else {
-            defaultPath = CommandPresetManager.getCustomPresetDir().toAbsolutePath().toString();
-        }
-        String selected = TinyFileDialogs.tinyfd_selectFolderDialog("选择导出目录", defaultPath);
-        if (selected == null || selected.isBlank()) {
-            return null;
-        }
-        return Path.of(selected);
-    }
-
-    private ResourceLocation getSelectedIconId() {
-        if (iconGridWidget != null) {
-            return iconGridWidget.getSelectedIconId();
-        }
-        if (minecraftItemIds.isEmpty()) {
-            ResourceLocation fallback = ResourceLocation.tryParse("minecraft:glass_pane");
-            return fallback == null ? ResourceLocation.tryParse("minecraft:stone") : fallback;
-        }
-        return minecraftItemIds.get(iconIndex);
-    }
-
-    private void showError(String message) {
+        PresetExportHistory.saveLastDirectory(folder);
+        status = label("saved", output.getFileName().toString());
+        error = false;
         if (minecraft != null && minecraft.player != null) {
-            minecraft.player.displayClientMessage(Component.literal(message).withStyle(ChatFormatting.RED), false);
+            minecraft.player.displayClientMessage(label("saved", output.toString()).copy().withStyle(ChatFormatting.GREEN), false);
+        }
+    }
+
+    private void showError(Component message) {
+        status = message;
+        error = true;
+        if (minecraft != null && minecraft.player != null) {
+            minecraft.player.displayClientMessage(message.copy().withStyle(ChatFormatting.RED), false);
         }
     }
 
@@ -378,138 +298,6 @@ public final class CommandPresetExportScreen extends Screen {
         return trimmed.replaceAll("[\\\\/:*?\"<>|]", "_");
     }
 
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && isOverThumb(mouseX, mouseY)) {
-            draggingScrollBar = true;
-            scrollDragOffset = (int) mouseY - scrollbarThumbY();
-            return true;
-        }
-        if (button == 0 && isOverScrollbar(mouseX, mouseY) && maxScroll() > 0) {
-            int target = (int) mouseY - scrollbarThumbHeight() / 2;
-            int travel = viewportHeight - scrollbarThumbHeight();
-            double ratio = travel <= 0 ? 0 : (target - viewportTop) / (double) travel;
-            setScrollAmount(maxScroll() * ratio);
-            return true;
-        }
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (draggingScrollBar && button == 0) {
-            int travel = viewportHeight - scrollbarThumbHeight();
-            if (travel <= 0) {
-                setScrollAmount(0);
-            } else {
-                int top = (int) mouseY - scrollDragOffset;
-                double ratio = (top - viewportTop) / (double) travel;
-                setScrollAmount(maxScroll() * ratio);
-            }
-            return true;
-        }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-    }
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            draggingScrollBar = false;
-        }
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
-        boolean handled = super.mouseScrolled(mouseX, mouseY, scrollY);
-        if (handled) {
-            return true;
-        }
-        if (mouseX >= panelX && mouseX <= panelX + panelWidth && mouseY >= viewportTop && mouseY <= viewportTop + viewportHeight) {
-            setScrollAmount(scrollAmount - scrollY * 16.0D);
-            return true;
-        }
-        return false;
-    }
-
-    @Override
-    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(guiGraphics);
-        guiGraphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BG_COLOR);
-        guiGraphics.drawString(this.font, Component.translatable("screen.lovicsbettercommandblock.preset_export.title"), panelX + 12, panelY + 12, TEXT_BLUE);
-
-        int offset = (int) Math.round(scrollAmount);
-        int yFile = viewportTop + 13 - offset;
-        int yCommand = viewportTop + 37 - offset;
-        int yIconSearch = viewportTop + 170 - offset;
-        int yIcon = viewportTop + 192 - offset;
-        int yHint = viewportTop + 360 - offset;
-        if (yFile >= viewportTop - 10 && yFile <= viewportTop + viewportHeight) {
-            guiGraphics.drawString(this.font, Component.literal("文件名"), panelX + 20, yFile, TEXT_WHITE);
-        }
-        if (yCommand >= viewportTop - 10 && yCommand <= viewportTop + viewportHeight) {
-            guiGraphics.drawString(this.font, Component.literal("指令"), panelX + 20, yCommand, TEXT_WHITE);
-        }
-        if (yIconSearch >= viewportTop - 10 && yIconSearch <= viewportTop + viewportHeight) {
-            guiGraphics.drawString(this.font, Component.literal("图标搜索"), panelX + 20, yIconSearch, TEXT_WHITE);
-        }
-        if (yIcon >= viewportTop - 10 && yIcon <= viewportTop + viewportHeight) {
-            guiGraphics.drawString(this.font, Component.literal("图标"), panelX + 20, yIcon, TEXT_WHITE);
-        }
-        if (yHint >= viewportTop - 10 && yHint <= viewportTop + viewportHeight) {
-            guiGraphics.drawString(this.font, Component.translatable("screen.lovicsbettercommandblock.preset_export.hint"), panelX + 20, yHint, TEXT_GRAY);
-        }
-
-        int clipLeft = panelX + 8;
-        int clipTop = viewportTop;
-        int clipRight = panelX + panelWidth - 14;
-        int clipBottom = viewportTop + viewportHeight;
-        guiGraphics.enableScissor(clipLeft, clipTop, clipRight, clipBottom);
-        int barX = scrollbarX();
-        super.render(guiGraphics, mouseX, mouseY, partialTick);
-        guiGraphics.disableScissor();
-
-        guiGraphics.fill(barX, viewportTop, barX + scrollbarWidth(), viewportTop + viewportHeight, 0x332A2A2A);
-        int thumbY = scrollbarThumbY();
-        int thumbH = scrollbarThumbHeight();
-        int thumbColor = draggingScrollBar || isOverThumb(mouseX, mouseY) ? 0xFF7B8FB5 : 0xFF5C667A;
-        guiGraphics.fill(barX, thumbY, barX + scrollbarWidth(), thumbY + thumbH, thumbColor);
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-        if (commandField != null) {
-            commandField.tick();
-        }
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
-    }
-
-    @Override
-    public void onClose() {
-        if (minecraft != null) {
-            minecraft.setScreen(parent);
-        }
-    }
-
-    private final class FlatActionButton extends Button {
-        private FlatActionButton(int x, int y, int width, int height, Component message, OnPress onPress) {
-            super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
-        }
-
-        @Override
-        protected void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-            int bg = isHoveredOrFocused() ? BUTTON_HOVER_COLOR : BUTTON_COLOR;
-            guiGraphics.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, bg);
-            guiGraphics.drawString(font, this.getMessage(), this.getX() + 6, this.getY() + 6, isHoveredOrFocused() ? TEXT_BLUE : TEXT_WHITE);
-        }
-    }
-
-    @SuppressWarnings("unused")
     private static final class ExportPresetData {
         String name;
         String command;
@@ -520,4 +308,3 @@ public final class CommandPresetExportScreen extends Screen {
         boolean alwaysActive;
     }
 }
-

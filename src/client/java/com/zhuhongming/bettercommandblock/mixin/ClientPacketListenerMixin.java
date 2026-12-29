@@ -1,16 +1,12 @@
 package com.zhuhongming.bettercommandblock.mixin;
 
-import com.zhuhongming.bettercommandblock.api.AbstractCommandBlockEditScreenAccess;
-import com.zhuhongming.bettercommandblock.api.CommandBlockEntityNameAccessor;
-import com.zhuhongming.bettercommandblock.util.CommandBlockItemData;
+import com.zhuhongming.bettercommandblock.util.CommandBlockNameSync;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
-import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,39 +22,22 @@ public class ClientPacketListenerMixin {
     @Final
     private Minecraft minecraft;
 
-    @Inject(method = "handleBlockEntityData", at = @At("TAIL"))
-    private void bettercommandblock$applyCommandBlockDisplayNameFromPacket(
+    // Vanilla loads the whole tag and invokes updateGui on ANY open command block editor.
+    // Consume only name deltas before either operation. Authorized editor packets stay vanilla.
+    @Inject(method = "handleBlockEntityData", at = @At("HEAD"), cancellable = true)
+    private void bettercommandblock$applyCommandBlockName(
             ClientboundBlockEntityDataPacket packet, CallbackInfo ci) {
-        if (this.minecraft.level == null) {
-            return;
-        }
-
-        BlockPos pos = packet.getPos();
-        BlockEntity blockEntity = this.minecraft.level.getBlockEntity(pos);
-        if (!(blockEntity instanceof CommandBlockEntity)) {
-            return;
-        }
-
         CompoundTag tag = packet.getTag();
-        if (tag == null) {
+        if (packet.getType() != BlockEntityType.COMMAND_BLOCK || !CommandBlockNameSync.isNameOnly(tag)) {
             return;
         }
 
-        Component displayName = CommandBlockItemData.parseBlockEntityDisplayName(tag);
-        if (displayName == null) {
-            displayName = CommandBlockItemData.parseCustomDisplayName(tag);
-        }
-        if (displayName != null) {
-            ((CommandBlockEntityNameAccessor) blockEntity).bettercommandblock$setStoredCustomName(displayName);
-        }
-
-        if (this.minecraft.screen instanceof CommandBlockEditScreen commandBlockEditScreen
-                && this.minecraft.screen instanceof AbstractCommandBlockEditScreenAccess screenAccess) {
-            CommandBlockEntity openEntity =
-                    ((CommandBlockEditScreenAccessor) commandBlockEditScreen).bettercommandblock$getCommandBlockEntity();
-            if (openEntity.getBlockPos().equals(pos)) {
-                screenAccess.bettercommandblock$refreshEditorFieldsFromSource();
-            }
+        ClientPacketListener listener = (ClientPacketListener) (Object) this;
+        PacketUtils.ensureRunningOnSameThread(packet, listener, this.minecraft);
+        ci.cancel();
+        if (this.minecraft.getConnection() == listener && this.minecraft.level != null
+                && this.minecraft.level.getBlockEntity(packet.getPos()) instanceof CommandBlockEntity commandBlock) {
+            CommandBlockNameSync.apply(commandBlock, tag);
         }
     }
 }

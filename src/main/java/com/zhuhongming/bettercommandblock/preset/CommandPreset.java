@@ -45,6 +45,25 @@ public final class CommandPreset {
         this.alwaysActive = alwaysActive;
     }
 
+    /** The server must be able to look up a built-in independently of the client's language. */
+    public String lookupKey() {
+        if (builtin) return "bettercommandblock:example/" + fileStem;
+        return CommandPresetManager.getInstance().customKey(this);
+    }
+
+    String fileKey() {
+        // A relative path is portable between client and server and fits the existing 128-char packet.
+        return "bettercommandblock:custom/" + java.util.UUID.nameUUIDFromBytes(
+                fileStem.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    public net.minecraft.network.chat.Component displayName() {
+        return builtin
+                ? net.minecraft.network.chat.Component.translatableWithFallback(
+                        "screen.lovicsbettercommandblock.example." + fileStem, name)
+                : net.minecraft.network.chat.Component.literal(name);
+    }
+
     public String getName() {
         return name;
     }
@@ -138,9 +157,23 @@ public final class CommandPreset {
         return alwaysActive;
     }
 
+    /** Also used for editing an existing block where an empty command is a valid reset. */
+    public static boolean validCommand(String command) {
+        if (command == null || command.length() > 32_500) return false;
+        // NBT uses DataOutput.writeUTF: count modified UTF-8 per UTF-16 code unit, including surrogate pairs.
+        int bytes = 0;
+        for (int i = 0; i < command.length(); i++) {
+            char ch = command.charAt(i);
+            if (ch == '\n' || ch == '\r') return false;
+            bytes += ch >= 1 && ch <= 0x7f ? 1 : ch <= 0x7ff ? 2 : 3;
+            if (bytes > 65_535) return false;
+        }
+        return true;
+    }
+
     public boolean isValid() {
         return !name.isEmpty()
-                && !command.isEmpty()
+                && !command.isEmpty() && validCommand(command)
                 && !icon.isEmpty()
                 && ALLOWED_BLOCK_TYPES.contains(blockType);
     }

@@ -12,9 +12,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BaseCommandBlock;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 
-public class CommandBlockItemEditScreen extends AbstractCommandBlockEditScreen implements CommandBlockItemEditScreenAccess {
+public class CommandBlockItemEditScreen extends AbstractCommandBlockEditScreen
+        implements CommandBlockItemEditScreenAccess, CommandBlockItemInventorySync.Editor {
 
-    private final InteractionHand editedHand;
+    private final CommandBlockItemInventorySync target;
     private final ItemStackCommandBlock commandBlock;
     private CycleButton<CommandBlockEntity.Mode> modeButton;
     private CycleButton<Boolean> conditionalButton;
@@ -24,13 +25,18 @@ public class CommandBlockItemEditScreen extends AbstractCommandBlockEditScreen i
     private boolean autoexec;
 
     public CommandBlockItemEditScreen(InteractionHand hand) {
-        this.editedHand = hand;
+        this.target = new CommandBlockItemInventorySync(Minecraft.getInstance(), hand);
         this.commandBlock = new ItemStackCommandBlock(Minecraft.getInstance());
     }
 
     @Override
+    public CommandBlockItemInventorySync bettercommandblock$target() {
+        return this.target;
+    }
+
+    @Override
     public ItemStack bettercommandblock$getEditedItemStack() {
-        return this.minecraft.player.getItemInHand(this.editedHand);
+        return this.target.snapshot();
     }
 
     @Override
@@ -76,8 +82,8 @@ public class CommandBlockItemEditScreen extends AbstractCommandBlockEditScreen i
 
     @Override
     protected void init() {
-        CommandBlockItemData.loadIntoCommandBlock(this.bettercommandblock$getEditedItemStack(), this.commandBlock);
         ItemStack stack = this.bettercommandblock$getEditedItemStack();
+        CommandBlockItemData.loadIntoCommandBlock(stack, this.commandBlock);
         this.mode = CommandBlockItemData.getMode(stack);
         this.conditional = CommandBlockItemData.isConditional(stack);
         this.autoexec = CommandBlockItemData.isAutomatic(stack);
@@ -161,6 +167,6 @@ public class CommandBlockItemEditScreen extends AbstractCommandBlockEditScreen i
                 this.conditional,
                 this.autoexec,
                 customName);
-        CommandBlockItemInventorySync.applyEditedStack(this.minecraft, this.editedHand, updated);
+        this.target.applyEditedStack(this.minecraft, updated);
     }
 }

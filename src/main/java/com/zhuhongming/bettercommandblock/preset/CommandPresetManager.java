@@ -11,11 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 import org.slf4j.Logger;
 
@@ -25,7 +26,18 @@ public final class CommandPresetManager {
     private static final CommandPresetManager INSTANCE = new CommandPresetManager();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    private static final List<CommandPreset> EXAMPLES = List.of(
+            new CommandPreset("Spark shower", "particle minecraft:end_rod ~ ~1 ~ 0.35 0.4 0.35 0.025 36",
+                    "pulse", "minecraft:end_rod", true, "spark", "pattern", false, false),
+            new CommandPreset("Welcome message", "title @a actionbar \"Hello, Minecraft!\"",
+                    "pulse", "minecraft:name_tag", true, "title", "text", false, false),
+            new CommandPreset("Game time query", "time query gametime",
+                    "pulse", "minecraft:clock", true, "time", "command", false, false));
+
     private final List<CommandPreset> customPresets = new ArrayList<>();
+
+    private final Map<String, CommandPreset> customByKey = new HashMap<>();
+    private final Set<String> ambiguous = new HashSet<>();
 
     private CommandPresetManager() {}
 
@@ -39,6 +51,8 @@ public final class CommandPresetManager {
 
     public synchronized void loadCustomPresets() {
         customPresets.clear();
+        customByKey.clear();
+        ambiguous.clear();
         Path customDir = getCustomPresetDir();
         try {
             Files.createDirectories(customDir);
@@ -50,23 +64,43 @@ public final class CommandPresetManager {
         try (var pathStream = Files.walk(customDir)) {
             pathStream
                     .filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().toLowerCase().endsWith(".pvic"))
+                    .filter(path -> path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pvic"))
                     .sorted(Comparator.naturalOrder())
                     .forEach(path -> readCustomPreset(path).ifPresent(customPresets::add));
         } catch (IOException exception) {
             LOGGER.error("Failed to read PVIC presets from {}", customDir, exception);
         }
+        for (CommandPreset preset : customPresets) {
+            customByKey.put(preset.fileKey(), preset);
+            String name = preset.getName();
+            if (name.startsWith("bettercommandblock:") || name.length() > 128) continue;
+            if (customByKey.putIfAbsent(name, preset) != null) ambiguous.add(name);
+        }
+        // An ambiguous old stack should fail closed instead of placing an unrelated command.
+        ambiguous.forEach(customByKey::remove);
     }
 
     public synchronized List<CommandPreset> getAllPresets() {
-        return Collections.unmodifiableList(new ArrayList<>(customPresets));
+        List<CommandPreset> all = new ArrayList<>(EXAMPLES);
+        all.addAll(customPresets);
+        return List.copyOf(all);
     }
 
     public synchronized Optional<CommandPreset> findByName(String name) {
         if (name == null || name.isBlank()) {
             return Optional.empty();
         }
-        return customPresets.stream().filter(preset -> preset.getName().equals(name)).findFirst();
+        for (CommandPreset example : EXAMPLES) {
+            if (example.lookupKey().equals(name)) return Optional.of(example);
+        }
+        return Optional.ofNullable(customByKey.get(name));
+    }
+
+    synchronized String customKey(CommandPreset preset) {
+        // Keep legacy keys for unique names, including stacks already stored in a world.
+        String name = preset.getName();
+        return name.length() > 128 || name.startsWith("bettercommandblock:") || ambiguous.contains(name)
+                ? preset.fileKey() : name;
     }
 
     public synchronized int getCustomCount() {

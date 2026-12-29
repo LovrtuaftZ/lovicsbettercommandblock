@@ -12,3 +12,7 @@ eclipse/
 .DS_Store
 Thumbs.db
 *.log
+.gradle-local/
+bin/
+/错误报告/
+/net/

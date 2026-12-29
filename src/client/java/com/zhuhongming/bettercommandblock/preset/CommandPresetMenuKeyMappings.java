@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.zhuhongming.bettercommandblock.BetterCommandBlockMod;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 
@@ -18,19 +19,26 @@ public final class CommandPresetMenuKeyMappings {
             InputConstants.KEY_BACKSLASH,
             CATEGORY);
 
+    private static Runnable studio;
+
     private CommandPresetMenuKeyMappings() {}
 
+    static Runnable studio() {
+        return studio;
+    }
+
     public static void register() {
+        // Both mods remain independently installable. Resolve the client action once.
+        studio = FabricLoader.getInstance().getEntrypointContainers("lovicsbettercommandblock:studio", Runnable.class)
+                .stream().filter(entry -> "viccolor".equals(entry.getProvider().getMetadata().getId()))
+                .findFirst().map(entry -> entry.getEntrypoint()).orElse(null);
         KeyBindingHelper.registerKeyBinding(OPEN_PRESET_MENU);
         ClientTickEvents.END_CLIENT_TICK.register(CommandPresetMenuKeyMappings::onClientTickEnd);
     }
 
     private static void onClientTickEnd(Minecraft minecraft) {
-        if (minecraft.player == null) {
-            return;
-        }
         while (OPEN_PRESET_MENU.consumeClick()) {
-            if (minecraft.screen == null) {
+            if (minecraft.player != null && minecraft.screen == null) {
                 minecraft.setScreen(new CommandPresetMenuScreen());
             }
         }

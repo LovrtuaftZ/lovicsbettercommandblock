@@ -1,5 +1,7 @@
 package com.zhuhongming.bettercommandblock.mixin;
 
+import com.zhuhongming.bettercommandblock.api.CommandBlockEntityNameAccessor;
+import com.zhuhongming.bettercommandblock.util.CommandBlockNameSync;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
@@ -12,10 +14,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class BlockEntityMixin {
 
     @Inject(method = "getUpdateTag", at = @At("HEAD"), cancellable = true)
-    private void bettercommandblock$commandBlockFullUpdateTag(CallbackInfoReturnable<CompoundTag> cir) {
+    private void bettercommandblock$commandBlockNameTag(CallbackInfoReturnable<CompoundTag> cir) {
         BlockEntity blockEntity = (BlockEntity) (Object) this;
         if (blockEntity instanceof CommandBlockEntity commandBlockEntity) {
-            cir.setReturnValue(commandBlockEntity.saveWithoutMetadata());
+            // ServerPlayer.openCommandBlock separately requests saveWithoutMetadata for the editor.
+            CommandBlockEntityNameAccessor names = (CommandBlockEntityNameAccessor) commandBlockEntity;
+            cir.setReturnValue(CommandBlockNameSync.chunkTag(names.bettercommandblock$getStoredCustomName()));
         }
     }
 }

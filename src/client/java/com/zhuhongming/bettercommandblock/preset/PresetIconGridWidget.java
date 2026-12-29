@@ -16,14 +16,15 @@ import java.util.List;
 
 public final class PresetIconGridWidget extends AbstractScrollWidget {
 
-    private static final int SLOT = 18;
+    private static final int SLOT = 20;
     private static final int PAD = 2;
-    private static final int HOVER_BG = 0x333F3F3F;
-    private static final int NORMAL_BG = 0x332A2A2A;
-    private static final int SELECT_BORDER = 0xFF9CCFE3;
+    private static final int HOVER_BG = PresetUi.HOVER;
+    private static final int NORMAL_BG = PresetUi.PANEL;
+    private static final int SELECT_BORDER = PresetUi.AQUA;
 
     private final List<ResourceLocation> iconIds;
     private int selectedIndex;
+    private ResourceLocation remembered;
 
     public PresetIconGridWidget(int x, int y, int width, int height, List<ResourceLocation> iconIds, int defaultIndex) {
         super(x, y, width, height, Component.literal("icon_grid"));
@@ -33,6 +34,7 @@ public final class PresetIconGridWidget extends AbstractScrollWidget {
 
     public ResourceLocation getSelectedIconId() {
         if (iconIds.isEmpty()) {
+            if (remembered != null) return remembered;
             ResourceLocation fallback = ResourceLocation.tryParse("minecraft:glass_pane");
             return fallback == null ? ResourceLocation.tryParse("minecraft:stone") : fallback;
         }
@@ -40,6 +42,7 @@ public final class PresetIconGridWidget extends AbstractScrollWidget {
     }
 
     public void setIconIds(List<ResourceLocation> filteredIds, ResourceLocation preferredSelected) {
+        remembered = preferredSelected;
         this.iconIds.clear();
         this.iconIds.addAll(filteredIds);
         if (this.iconIds.isEmpty()) {
@@ -49,7 +52,7 @@ public final class PresetIconGridWidget extends AbstractScrollWidget {
         }
         int preferred = preferredSelected == null ? -1 : this.iconIds.indexOf(preferredSelected);
         this.selectedIndex = preferred >= 0 ? preferred : 0;
-        this.setScrollAmount(Math.min(this.scrollAmount(), Math.max(0, this.getInnerHeight() - this.height)));
+        this.setScrollAmount((this.selectedIndex / columns()) * SLOT);
     }
 
     @Override
@@ -76,16 +79,41 @@ public final class PresetIconGridWidget extends AbstractScrollWidget {
     }
 
     @Override
+    protected void renderBackground(GuiGraphics g) {
+        int x = getX(), y = getY();
+        g.fill(x, y, x + width + 6, y + height, PresetUi.FIELD);
+        g.fill(x, y, x + 1, y + height, isFocused() ? PresetUi.AQUA : PresetUi.EDGE);
+    }
+
+    @Override
+    protected void renderDecorations(GuiGraphics g) {
+        if (!scrollbarVisible()) return;
+        int x = getX() + width + 1;
+        int thumb = Math.max(9, height * height / Math.max(height, getInnerHeight()));
+        int y = getY() + (int) (scrollAmount() * (height - thumb) / Math.max(1, getMaxScrollAmount()));
+        g.fill(x, getY(), x + 3, getY() + height, PresetUi.EDGE);
+        g.fill(x, y, x + 3, y + thumb, isFocused() ? PresetUi.AQUA : PresetUi.DIM);
+    }
+
+    @Override
     protected void renderContents(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         int cols = columns();
         if (cols <= 0) {
+            return;
+        }
+        if (iconIds.isEmpty()) {
+            var client = net.minecraft.client.Minecraft.getInstance();
+            guiGraphics.drawString(client.font, Component.translatable("screen.lovicsbettercommandblock.preset_export.no_match"),
+                    getX() + 7, getY() + 6, PresetUi.MUTED, false);
             return;
         }
         int innerX = this.getX() + this.innerPadding();
         int innerY = this.getY() + this.innerPadding();
         int hover = hoveredIndex(mouseX, mouseY, cols);
 
-        for (int i = 0; i < iconIds.size(); i++) {
+        int first = Math.max(0, (int) (scrollAmount() / SLOT) - 1) * cols;
+        int last = Math.min(iconIds.size(), first + (height / SLOT + 3) * cols);
+        for (int i = first; i < last; i++) {
             int row = i / cols;
             int col = i % cols;
             int x = innerX + col * SLOT;
@@ -161,4 +189,3 @@ public final class PresetIconGridWidget extends AbstractScrollWidget {
         return new ItemStack(item);
     }
 }
-

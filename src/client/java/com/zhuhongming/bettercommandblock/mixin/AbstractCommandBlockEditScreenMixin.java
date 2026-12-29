@@ -7,21 +7,25 @@ import com.zhuhongming.bettercommandblock.client.widget.BetterCommandSingleLineE
 import com.zhuhongming.bettercommandblock.client.widget.BetterReadonlyWrapPane;
 import com.zhuhongming.bettercommandblock.client.widget.BetterSuggestionPane;
 import com.zhuhongming.bettercommandblock.client.CommandBlockItemEditScreen;
+import com.zhuhongming.bettercommandblock.client.CommandBlockItemInventorySync;
+import com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts;
+import com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.Kind;
+import com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.Layout;
+import com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.ModeSource;
+import net.minecraft.client.gui.Font;
+import static com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.*;
 import com.zhuhongming.bettercommandblock.api.CommandBlockItemEditScreenAccess;
 import com.zhuhongming.bettercommandblock.api.AbstractCommandBlockEditScreenAccess;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 import net.minecraft.world.level.BaseCommandBlock;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import com.mojang.brigadier.suggestion.Suggestion;
-import com.mojang.brigadier.suggestion.Suggestions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Renderable;
-import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.AbstractCommandBlockEditScreen;
@@ -46,34 +50,30 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Mixin(AbstractCommandBlockEditScreen.class)
-public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCommandBlockEditScreenAccess {
+public abstract class AbstractCommandBlockEditScreenMixin extends Screen implements AbstractCommandBlockEditScreenAccess {
+
+    protected AbstractCommandBlockEditScreenMixin(Component title) {
+        super(title);
+    }
+
     @Unique
-    private static final int PANEL_BG = 0xD92A2A2A;
+    private static final Component EXIT_FOCUS_HINT = Component.translatable("bettercommandblock.studio.exit_focus");
     @Unique
-    private static final int HOVER_BG = 0x664C4C4C;
+    private static final Component SUGGESTION_LABEL = Component.translatable("bettercommandblock.studio.suggestions");
     @Unique
-    private static final int TITLE_COLOR = 0x9CCFE3;
-    @Unique
-    private static final int TEXT_WHITE = 0xFFFFFF;
-    @Unique
-    private static final int TEXT_GREEN = 0x9EEA9E;
-    @Unique
-    private static final int TEXT_GRAY = 0xBFBFBF;
-    @Unique
-    private static final int SYNTAX_ACTIVE_COLOR = 0xFFFF55;
-    @Unique
-    private static final int SYNTAX_INACTIVE_COLOR = 0xBFBFBF;
-    @Unique
-    private static final Component EXIT_FOCUS_HINT = Component.literal("[Esc] 退出聚焦输入框");
-    @Unique
-    private static final Component EXIT_FOCUS_BUTTON = Component.literal("x");
+    private static final Component DETAIL_LABEL = Component.translatable("bettercommandblock.studio.details");
     @Unique
     private static final Pattern SYNTAX_ELEMENT_PATTERN = Pattern.compile("<[^<>]+>");
+
+    @Unique
+    private boolean betterCommandBlock$changedItem;
+
+    @Shadow
+    protected abstract void onDone();
 
     @Shadow
     protected EditBox commandEdit;
@@ -94,7 +94,7 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     protected net.minecraft.client.gui.components.CycleButton<Boolean> outputButton;
 
     @Shadow
-    abstract int getPreviousY();
+    protected abstract void updatePreviousOutput(boolean trackOutput);
 
     @Shadow
     public abstract BaseCommandBlock getCommandBlock();
@@ -144,22 +144,30 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     @Unique
     private int betterCommandBlock$cachedSyntaxHintCursor = -1;
     @Unique
+    private String betterCommandBlock$cachedRootSelection = "";
+    @Unique
     private List<String> betterCommandBlock$lastDetailLines = List.of();
     @Unique
     private int betterCommandBlock$lastDetailHighlight = -2;
 
     @Unique
-    private int betterCommandBlock$panelX;
+    private Layout betterCommandBlock$layout;
     @Unique
-    private int betterCommandBlock$panelY;
+    private boolean betterCommandBlock$savedOutput;
     @Unique
-    private int betterCommandBlock$panelW;
+    private int betterCommandBlock$savedCursor;
     @Unique
-    private int betterCommandBlock$panelH;
+    private int betterCommandBlock$savedNameCursor;
+    @Unique
+    private boolean betterCommandBlock$savedNameFocus;
+    @Unique
+    private boolean betterCommandBlock$savedCommandFocus;
     @Unique
     private int betterCommandBlock$hintBandY;
     @Unique
     private BetterSuggestionPane betterCommandBlock$suggestionPane;
+    @Unique
+    private CommandSuggestions.SuggestionsList betterCommandBlock$visibleSuggestions;
     @Unique
     private BetterReadonlyWrapPane betterCommandBlock$suggestionDetailPane;
     @Unique
@@ -182,15 +190,10 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     public CommandPresetExportContext bettercommandblock$buildExportContext() {
         String command = this.betterCommandBlock$getEditedCommandValue();
         String name = this.bettercommandblock$getCustomNameValue();
-        if ((Object) this instanceof CommandBlockEditScreen) {
-            CommandBlockEntity entity =
-                    ((CommandBlockEditScreenAccessor) this).bettercommandblock$getCommandBlockEntity();
+        if ((Object) this instanceof ModeSource block) {
             return new CommandPresetExportContext(
-                    name,
-                    command,
-                    betterCommandBlock$modeToBlockType(entity.getMode()),
-                    entity.isConditional(),
-                    entity.isAutomatic());
+                    name, command, betterCommandBlock$modeToBlockType(block.bettercommandblock$getEditedMode()),
+                    block.bettercommandblock$isEditedConditional(), block.bettercommandblock$isEditedAutomatic());
         }
         if ((Object) this instanceof CommandBlockItemEditScreenAccess itemScreen) {
             return new CommandPresetExportContext(
@@ -230,23 +233,26 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         int screenHeight = screenAccessor.bettercommandblock$getHeight();
         this.betterCommandBlock$supportsCustomName = (Object) this instanceof CommandBlockEditScreen
                 || (Object) this instanceof CommandBlockItemEditScreenAccess;
-        int nameBandHeight = this.betterCommandBlock$supportsCustomName ? 18 : 0;
-        this.betterCommandBlock$panelW = 392;
-        this.betterCommandBlock$panelH = 252 + nameBandHeight;
-        this.betterCommandBlock$panelX = (screenWidth - this.betterCommandBlock$panelW) / 2;
-        this.betterCommandBlock$panelY = (screenHeight - this.betterCommandBlock$panelH) / 2;
-        int boxX = this.betterCommandBlock$panelX + 12;
-        int boxWidth = this.betterCommandBlock$panelW - 24;
-        int boxHeight = 96;
+        Layout layout = CommandBlockScreenLayouts.measure(screenWidth, screenHeight,
+                (Object) this instanceof CommandBlockEditScreen || (Object) this instanceof CommandBlockItemEditScreen);
+        this.betterCommandBlock$layout = layout;
+        int boxX = layout.left();
+        int boxWidth = layout.inner();
+        int boxHeight = layout.editorHeight();
+        int boxY = layout.editorY();
+        this.betterCommandBlock$commandLabelY = boxY - 12;
+        this.betterCommandBlock$wasInputFocused = false;
+        this.betterCommandBlock$cachedSyntaxHintCursor = -1;
+        this.betterCommandBlock$lastDetailLines = List.of();
+        this.betterCommandBlock$lastDetailHighlight = -2;
 
         if (this.betterCommandBlock$supportsCustomName) {
-            int nameBoxY = this.betterCommandBlock$panelY + 22;
             this.betterCommandBlock$nameEdit = new BetterCommandSingleLineEditBox(
                     screenAccessor.bettercommandblock$getMinecraft(),
                     screenAccessor.bettercommandblock$getFont(),
-                    boxX,
-                    nameBoxY,
-                    boxWidth,
+                    layout.nameX(),
+                    layout.y() + 4,
+                    layout.right() - layout.nameX() - 2 * layout.actionWidth() - 2 * GAP,
                     Component.translatable("lovicsbettercommandblock.command_block.name.placeholder"),
                     Component.translatable("lovicsbettercommandblock.command_block.name.placeholder"));
             screenAccessor.bettercommandblock$getRenderables().add(this.betterCommandBlock$nameEdit);
@@ -257,12 +263,7 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
             if (storedName != null) {
                 this.betterCommandBlock$nameEdit.setValue(storedName.getString());
             }
-            this.betterCommandBlock$commandLabelY = nameBoxY + 18 + 4;
-        } else {
-            this.betterCommandBlock$commandLabelY = this.betterCommandBlock$panelY + 28;
         }
-
-        int boxY = this.betterCommandBlock$commandLabelY + 12;
 
         this.betterCommandBlock$multilineEdit = new BetterCommandMultiLineEditBox(
                 screenAccessor.bettercommandblock$getMinecraft(),
@@ -276,13 +277,16 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         screenAccessor.bettercommandblock$getRenderables().add(this.betterCommandBlock$multilineEdit);
         screenAccessor.bettercommandblock$getChildren().add(this.betterCommandBlock$multilineEdit);
         screenAccessor.bettercommandblock$getNarratables().add(this.betterCommandBlock$multilineEdit);
-        this.betterCommandBlock$multilineEdit.setCharacterLimit(32500);
+        // Retain invalid drafts for correction. The edit buffer extends past both
+        // the packet limit and the NBT byte limit, never truncating to a valid command.
+        this.betterCommandBlock$multilineEdit.setCharacterLimit(65_536);
+        this.commandEdit.setMaxLength(65_536);
         this.betterCommandBlock$multilineEdit.setValue(this.commandEdit.getValue());
         this.betterCommandBlock$multilineEdit.resetUndoBaseline();
         this.betterCommandBlock$multilineEdit.setValueListener(this::betterCommandBlock$onMultilineEdited);
-        int paneY = boxY + boxHeight + 18;
-        int paneHeight = Math.max(24, this.betterCommandBlock$panelY + this.betterCommandBlock$panelH - 12 - paneY);
-        int leftPaneWidth = Math.min((this.betterCommandBlock$panelW - 32) / 2, 176);
+        int paneY = layout.paneY();
+        int paneHeight = layout.paneHeight();
+        int leftPaneWidth = (boxWidth - 6) / 2;
         this.betterCommandBlock$suggestionPane = new BetterSuggestionPane(
                 screenAccessor.bettercommandblock$getFont(),
                 boxX,
@@ -290,15 +294,16 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
                 leftPaneWidth,
                 paneHeight);
         this.betterCommandBlock$suggestionPane.visible = false;
+        this.betterCommandBlock$visibleSuggestions = null;
         this.betterCommandBlock$suggestionPane.setClickSuggestionListener(this::betterCommandBlock$applySuggestionByMouseClick);
         screenAccessor.bettercommandblock$getRenderables().add(this.betterCommandBlock$suggestionPane);
         screenAccessor.bettercommandblock$getChildren().add(this.betterCommandBlock$suggestionPane);
         screenAccessor.bettercommandblock$getNarratables().add(this.betterCommandBlock$suggestionPane);
         this.betterCommandBlock$suggestionDetailPane = new BetterReadonlyWrapPane(
                 screenAccessor.bettercommandblock$getFont(),
-                boxX + leftPaneWidth + 8,
+                boxX + leftPaneWidth + 6,
                 paneY,
-                boxWidth - leftPaneWidth - 8,
+                boxWidth - leftPaneWidth - 6,
                 paneHeight);
         this.betterCommandBlock$suggestionDetailPane.visible = false;
         screenAccessor.bettercommandblock$getRenderables().add(this.betterCommandBlock$suggestionDetailPane);
@@ -328,29 +333,15 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         this.commandSuggestions.setAllowSuggestions(true);
         this.commandSuggestions.updateCommandInfo();
 
-        int previousLabelY = this.betterCommandBlock$hintBandY + 16;
-        this.previousEdit.setX(boxX);
-        this.previousEdit.setY(previousLabelY + 10);
-        this.previousEdit.setWidth(boxWidth - 34);
-        this.outputButton.setX(boxX + boxWidth - 24);
-        this.outputButton.setY(this.previousEdit.getY());
-        int doneWidth = 86;
-        int cancelWidth = 86;
-        this.doneButton.setWidth(doneWidth);
-        this.cancelButton.setWidth(cancelWidth);
-        this.doneButton.setX(this.betterCommandBlock$panelX + this.betterCommandBlock$panelW - 12 - doneWidth);
-        this.doneButton.setY(this.betterCommandBlock$panelY + this.betterCommandBlock$panelH - 28);
-        this.cancelButton.setX(this.doneButton.getX() - 8 - cancelWidth);
-        this.cancelButton.setY(this.doneButton.getY());
-        this.betterCommandBlock$setupTextButton(this.doneButton);
-        this.betterCommandBlock$setupTextButton(this.cancelButton);
-        this.betterCommandBlock$setupTextButton(this.outputButton);
+        int outputY = layout.paneY() + 5;
+        place(this.previousEdit, boxX + 5, outputY, boxWidth - 42);
+        place(this.outputButton, layout.right() - 28, outputY - 5, 28);
+        place(this.doneButton, layout.right() - layout.actionWidth(), layout.y() + 3, layout.actionWidth());
+        place(this.cancelButton, this.doneButton.getX() - GAP - layout.actionWidth(), layout.y() + 3, layout.actionWidth());
         this.previousEdit.setBordered(false);
+        this.previousEdit.setTextColorUneditable(MUTED);
         this.betterCommandBlock$initTabButtons(screenAccessor);
-        if ((Object) this instanceof CommandBlockEditScreen) {
-            this.bettercommandblock$applyExportReturnRestore();
-        }
-        this.betterCommandBlock$applyPendingPresetImport();
+        this.betterCommandBlock$syncLowerAreaVisibility(true);
         this.bettercommandblock$refreshEditorFieldsFromSource();
     }
 
@@ -428,7 +419,16 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     }
 
     @Unique
-    private void betterCommandBlock$saveEditorStateBeforeExport() {
+    private void betterCommandBlock$saveEditorState() {
+        if (this.betterCommandBlock$multilineEdit == null || this.betterCommandBlock$exportReturnRestorePending) {
+            return;
+        }
+        this.betterCommandBlock$savedCursor = this.betterCommandBlock$multilineEdit.getCursorPosition();
+        this.betterCommandBlock$savedNameCursor = this.betterCommandBlock$nameEdit == null ? 0 :
+                this.betterCommandBlock$nameEdit.getCursorPosition();
+        this.betterCommandBlock$savedOutput = this.outputButton.getValue();
+        this.betterCommandBlock$savedNameFocus = this.betterCommandBlock$nameEdit != null && this.betterCommandBlock$nameEdit.isFocused();
+        this.betterCommandBlock$savedCommandFocus = this.betterCommandBlock$shouldShowHints();
         String command = this.betterCommandBlock$getEditedCommandValue();
         if (command == null) {
             command = "";
@@ -436,8 +436,12 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         this.betterCommandBlock$savedCommandForExportReturn = command;
         this.betterCommandBlock$savedNameForExportReturn = this.bettercommandblock$getCustomNameValue();
         this.betterCommandBlock$exportReturnRestorePending = true;
-        this.getCommandBlock().setCommand(command);
-        if ((Object) this instanceof CommandBlockItemEditScreen itemScreen) {
+        if ((Object) this instanceof ModeSource block) {
+            this.betterCommandBlock$savedMode = block.bettercommandblock$getEditedMode();
+            this.betterCommandBlock$savedConditional = block.bettercommandblock$isEditedConditional();
+            this.betterCommandBlock$savedAutomatic = block.bettercommandblock$isEditedAutomatic();
+            this.betterCommandBlock$savedModeFieldsValid = true;
+        } else if ((Object) this instanceof CommandBlockItemEditScreen itemScreen) {
             this.betterCommandBlock$savedMode = itemScreen.bettercommandblock$getEditedMode();
             this.betterCommandBlock$savedConditional = itemScreen.bettercommandblock$isEditedConditional();
             this.betterCommandBlock$savedAutomatic = itemScreen.bettercommandblock$isEditedAutomatic();
@@ -450,20 +454,29 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     @Override
     @Unique
     public void bettercommandblock$applyExportReturnRestore() {
-        if (!this.betterCommandBlock$exportReturnRestorePending) {
-            return;
-        }
-        String command = this.betterCommandBlock$savedCommandForExportReturn;
-        this.commandEdit.setValue(command);
-        this.getCommandBlock().setCommand(command);
-        if (this.betterCommandBlock$multilineEdit != null) {
-            this.betterCommandBlock$multilineEdit.setValue(command);
+        // Subclasses initialise their mode buttons after super.init(). Restore only
+        // once those buttons exist, then apply a selected preset over the draft.
+        if (this.betterCommandBlock$exportReturnRestorePending) {
+            String command = this.betterCommandBlock$savedCommandForExportReturn;
+            if (CommandPreset.validCommand(command)) this.commandEdit.setValue(command);
+            this.betterCommandBlock$multilineEdit.setValueFromSync(command);
+            this.betterCommandBlock$multilineEdit.setCursorPosition(this.betterCommandBlock$savedCursor);
             this.betterCommandBlock$multilineEdit.resetUndoBaseline();
+            if (this.betterCommandBlock$nameEdit != null) {
+                this.betterCommandBlock$nameEdit.setValueFromSync(this.betterCommandBlock$savedNameForExportReturn);
+                this.betterCommandBlock$nameEdit.setCursorPosition(this.betterCommandBlock$savedNameCursor);
+            }
+            this.outputButton.setValue(this.betterCommandBlock$savedOutput);
+            this.getCommandBlock().setTrackOutput(this.betterCommandBlock$savedOutput);
+            this.updatePreviousOutput(this.betterCommandBlock$savedOutput);
+            if (this.betterCommandBlock$savedNameFocus) {
+                this.betterCommandBlock$focusNameEdit();
+            } else if (!this.betterCommandBlock$savedCommandFocus) {
+                this.betterCommandBlock$clearInputFocusAndHints();
+            }
+            this.betterCommandBlock$exportReturnRestorePending = false;
         }
-        if (this.betterCommandBlock$nameEdit != null) {
-            this.betterCommandBlock$nameEdit.setValue(this.betterCommandBlock$savedNameForExportReturn);
-        }
-        this.betterCommandBlock$exportReturnRestorePending = false;
+        this.betterCommandBlock$applyPendingPresetImport();
     }
 
     @Override
@@ -504,19 +517,19 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         }
         this.betterCommandBlock$pendingImportPreset = null;
         this.betterCommandBlock$applyImportedPreset(preset);
+        this.betterCommandBlock$focusInputAndKeepHints();
     }
 
     @Unique
     private void betterCommandBlock$applyImportedPreset(CommandPreset preset) {
         String command = preset.getCommand();
-        this.commandEdit.setValue(command);
-        this.getCommandBlock().setCommand(command);
+        if (CommandPreset.validCommand(command)) this.commandEdit.setValue(command);
         if (this.betterCommandBlock$multilineEdit != null) {
             this.betterCommandBlock$multilineEdit.setValue(command);
             this.betterCommandBlock$multilineEdit.resetUndoBaseline();
         }
         if (this.betterCommandBlock$nameEdit != null) {
-            this.betterCommandBlock$nameEdit.setValue(preset.getName());
+            this.betterCommandBlock$nameEdit.setValue(preset.displayName().getString());
         }
 
         CommandBlockEntity.Mode mode = this.betterCommandBlock$blockTypeToMode(preset.getBlockType());
@@ -542,26 +555,21 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
 
     @Unique
     private void betterCommandBlock$initTabButtons(ScreenAccessor screenAccessor) {
-        int tabY = this.betterCommandBlock$panelY + 6;
-        int tabWidth = 60;
-        int exportTabX = this.betterCommandBlock$panelX + this.betterCommandBlock$panelW - 12 - tabWidth;
-        int importTabX = exportTabX - 4 - tabWidth;
-        int commandTabX = importTabX - 4 - tabWidth;
-        Screen screen = (Screen) (Object) this;
+        Layout layout = this.betterCommandBlock$layout;
         this.betterCommandBlock$commandTabButton = Button.builder(
                         Component.translatable("lovicsbettercommandblock.tab.command_edit"),
-                        button -> {})
-                .bounds(commandTabX, tabY, tabWidth, 16)
+                        button -> this.betterCommandBlock$focusInputAndKeepHints())
+                .bounds(layout.columnX(0), layout.tabY(), layout.columnWidth(0), 20)
                 .build();
         this.betterCommandBlock$importTabButton = Button.builder(
                         Component.translatable("lovicsbettercommandblock.tab.import_template"),
                         button -> this.betterCommandBlock$openImportScreen())
-                .bounds(importTabX, tabY, tabWidth, 16)
+                .bounds(layout.columnX(1), layout.tabY(), layout.columnWidth(1), 20)
                 .build();
         this.betterCommandBlock$exportTabButton = Button.builder(
                         Component.translatable("lovicsbettercommandblock.tab.export_template"),
                         button -> this.betterCommandBlock$openExportScreen())
-                .bounds(exportTabX, tabY, tabWidth, 16)
+                .bounds(layout.columnX(2), layout.tabY(), layout.columnWidth(2), 20)
                 .build();
         screenAccessor.bettercommandblock$getRenderables().add(this.betterCommandBlock$commandTabButton);
         screenAccessor.bettercommandblock$getChildren().add(this.betterCommandBlock$commandTabButton);
@@ -576,6 +584,7 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
 
     @Unique
     private void betterCommandBlock$openImportScreen() {
+        this.betterCommandBlock$saveEditorState();
         Screen screen = (Screen) (Object) this;
         ScreenAccessor screenAccessor = (ScreenAccessor) this;
         screenAccessor.bettercommandblock$getMinecraft()
@@ -584,11 +593,16 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
 
     @Unique
     private void betterCommandBlock$openExportScreen() {
-        this.betterCommandBlock$saveEditorStateBeforeExport();
+        this.betterCommandBlock$saveEditorState();
         Screen screen = (Screen) (Object) this;
         ScreenAccessor screenAccessor = (ScreenAccessor) this;
         screenAccessor.bettercommandblock$getMinecraft()
                 .setScreen(new CommandPresetExportScreen(screen, this.bettercommandblock$buildExportContext()));
+    }
+
+    @Inject(method = "resize", at = @At("HEAD"))
+    private void betterCommandBlock$saveBeforeResize(Minecraft minecraft, int width, int height, CallbackInfo ci) {
+        this.betterCommandBlock$saveEditorState();
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
@@ -598,6 +612,12 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         }
         if (this.betterCommandBlock$multilineEdit != null) {
             this.betterCommandBlock$multilineEdit.tick();
+            if (this.betterCommandBlock$changedItem
+                    && (Object) this instanceof CommandBlockItemInventorySync.Editor held
+                    && held.bettercommandblock$target().canApply(this.minecraft)) {
+                this.betterCommandBlock$changedItem = false;
+            }
+            if (this.betterCommandBlock$multilineEdit.invalidCommand()) return;
             boolean focused = this.betterCommandBlock$shouldShowHints();
             this.betterCommandBlock$syncLowerAreaVisibility(focused);
             if (focused && !this.betterCommandBlock$wasInputFocused) {
@@ -617,7 +637,12 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     @Inject(method = "render", at = @At("HEAD"))
     private void betterCommandBlock$injectRenderSync(
             GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        if (this.betterCommandBlock$syncing || this.betterCommandBlock$multilineEdit == null) {
+        // Placed minecarts have no BCB subclass init hook.
+        if (this.betterCommandBlock$exportReturnRestorePending || this.betterCommandBlock$pendingImportPreset != null) {
+            this.bettercommandblock$applyExportReturnRestore();
+        }
+        if (this.betterCommandBlock$syncing || this.betterCommandBlock$multilineEdit == null
+                || this.betterCommandBlock$multilineEdit.invalidCommand()) {
             return;
         }
 
@@ -648,83 +673,84 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         }
 
         ScreenAccessor accessor = (ScreenAccessor) this;
-        guiGraphics.fill(0, 0, accessor.bettercommandblock$getWidth(), accessor.bettercommandblock$getHeight(), 0x90000000);
-        guiGraphics.fill(
-                this.betterCommandBlock$panelX,
-                this.betterCommandBlock$panelY,
-                this.betterCommandBlock$panelX + this.betterCommandBlock$panelW,
-                this.betterCommandBlock$panelY + this.betterCommandBlock$panelH,
-                PANEL_BG);
+        Layout layout = this.betterCommandBlock$layout;
+        Font font = accessor.bettercommandblock$getFont();
+        boolean focused = this.betterCommandBlock$shouldShowHints();
+        this.betterCommandBlock$syncLowerAreaVisibility(focused);
+        guiGraphics.fillGradient(0, 0, accessor.bettercommandblock$getWidth(),
+                accessor.bettercommandblock$getHeight(), 0x58070e1d, 0xa0040a12);
+        frame(guiGraphics, font, layout, this.betterCommandBlock$nameEdit != null);
 
-        guiGraphics.drawString(
-                accessor.bettercommandblock$getFont(),
-                Component.translatable("advMode.setCommand"),
-                this.betterCommandBlock$panelX + 12,
-                this.betterCommandBlock$panelY + 8,
-                TITLE_COLOR);
-        if (this.betterCommandBlock$commandTabButton != null
-                && this.betterCommandBlock$importTabButton != null
-                && this.betterCommandBlock$exportTabButton != null) {
-            this.betterCommandBlock$renderTextButton(
-                    guiGraphics, accessor, this.betterCommandBlock$commandTabButton, mouseX, mouseY, TITLE_COLOR);
-            this.betterCommandBlock$renderTextButton(
-                    guiGraphics, accessor, this.betterCommandBlock$importTabButton, mouseX, mouseY, TEXT_WHITE);
-            this.betterCommandBlock$renderTextButton(
-                    guiGraphics, accessor, this.betterCommandBlock$exportTabButton, mouseX, mouseY, TEXT_WHITE);
+        button(guiGraphics, font, this.doneButton, mouseX, mouseY, Kind.PRIMARY);
+        button(guiGraphics, font, this.cancelButton, mouseX, mouseY, Kind.NORMAL);
+        button(guiGraphics, font, this.betterCommandBlock$commandTabButton, mouseX, mouseY, Kind.SELECTED);
+        button(guiGraphics, font, this.betterCommandBlock$importTabButton, mouseX, mouseY, Kind.TAB);
+        button(guiGraphics, font, this.betterCommandBlock$exportTabButton, mouseX, mouseY, Kind.TAB);
+        for (Renderable renderable : accessor.bettercommandblock$getRenderables()) {
+            if (renderable instanceof CycleButton<?> cycle && cycle != this.outputButton) {
+                button(guiGraphics, font, cycle, mouseX, mouseY, Kind.MODE);
+            }
         }
-        guiGraphics.drawString(
-                accessor.bettercommandblock$getFont(),
-                Component.translatable("advMode.command"),
-                this.betterCommandBlock$panelX + 12,
-                this.betterCommandBlock$commandLabelY,
-                TEXT_GRAY);
 
-        boolean focusedInput = this.betterCommandBlock$shouldShowHints();
-        this.betterCommandBlock$renderExitFocusHints(guiGraphics, accessor, mouseX, mouseY, focusedInput);
         if (this.betterCommandBlock$nameEdit != null) {
             this.betterCommandBlock$nameEdit.render(guiGraphics, mouseX, mouseY, partialTick);
         }
+        guiGraphics.drawString(font, Component.translatable("advMode.command"),
+                layout.left(), this.betterCommandBlock$commandLabelY, MUTED, false);
+        this.betterCommandBlock$renderExitFocusHints(guiGraphics, accessor, mouseX, mouseY, focused);
         this.betterCommandBlock$multilineEdit.render(guiGraphics, mouseX, mouseY, partialTick);
-        if (!focusedInput) {
-            guiGraphics.drawString(
-                    accessor.bettercommandblock$getFont(),
-                    Component.translatable("advMode.previousOutput"),
-                    this.betterCommandBlock$panelX + 12,
-                    this.previousEdit.getY() - 10,
-                    TEXT_GRAY);
-            this.previousEdit.render(guiGraphics, mouseX, mouseY, partialTick);
-            for (Renderable renderable : accessor.bettercommandblock$getRenderables()) {
-                if (renderable instanceof AbstractWidget widget
-                        && widget != this.betterCommandBlock$multilineEdit
-                        && widget != this.betterCommandBlock$nameEdit
-                        && widget != this.betterCommandBlock$suggestionPane
-                        && widget != this.betterCommandBlock$suggestionDetailPane
-                        && widget != this.betterCommandBlock$commandTabButton
-                        && widget != this.betterCommandBlock$importTabButton
-                        && widget != this.betterCommandBlock$exportTabButton
-                        && widget != this.previousEdit
-                        && widget != this.commandEdit) {
-                    int color = widget instanceof CycleButton<?> ? TEXT_GREEN : TEXT_WHITE;
-                    this.betterCommandBlock$renderTextButton(guiGraphics, accessor, widget, mouseX, mouseY, color);
-                }
-            }
-        } else {
+
+        boolean invalid = this.betterCommandBlock$multilineEdit.invalidCommand();
+        if (invalid || this.betterCommandBlock$changedItem) {
+            Component error = Component.translatable(invalid
+                    ? "bettercommandblock.studio.invalid_command" : "bettercommandblock.studio.changed_item");
+            guiGraphics.drawString(font, fit(font, error.getString(), layout.inner()),
+                    layout.left(), this.betterCommandBlock$hintBandY, 0xffff8794, false);
+        }
+        if (focused) {
             this.betterCommandBlock$resetDefaultCursor();
-            this.betterCommandBlock$updateCachedSyntaxHints();
-            this.betterCommandBlock$renderSyntaxUsageAboveSuggestions(guiGraphics, accessor);
-            if (this.betterCommandBlock$suggestionPane != null) {
-                this.betterCommandBlock$suggestionPane.render(guiGraphics, mouseX, mouseY, partialTick);
-                this.betterCommandBlock$suggestionPane.applyCursorStyle(mouseX, mouseY);
+            if (!invalid && !this.betterCommandBlock$changedItem) {
+                this.betterCommandBlock$updateCachedSyntaxHints();
+                this.betterCommandBlock$renderSyntaxUsageAboveSuggestions(guiGraphics, accessor);
             }
-            if (this.betterCommandBlock$suggestionDetailPane != null) {
-                this.betterCommandBlock$suggestionDetailPane.render(guiGraphics, mouseX, mouseY, partialTick);
-            }
+            int captionY = layout.paneY() - 12;
+            guiGraphics.drawString(font, SUGGESTION_LABEL, layout.left(), captionY, MUTED, false);
+            guiGraphics.drawString(font, DETAIL_LABEL, this.betterCommandBlock$suggestionDetailPane.getX(), captionY, MUTED, false);
+            this.betterCommandBlock$suggestionPane.render(guiGraphics, mouseX, mouseY, partialTick);
+            this.betterCommandBlock$suggestionPane.applyCursorStyle(mouseX, mouseY);
+            this.betterCommandBlock$suggestionDetailPane.render(guiGraphics, mouseX, mouseY, partialTick);
+        } else {
+            int y = layout.paneY();
+            guiGraphics.drawString(font, Component.translatable("advMode.previousOutput"), layout.left(), y - 12, MUTED, false);
+            guiGraphics.fill(layout.left(), y, this.outputButton.getX() - GAP, y + 20, FIELD);
+            this.previousEdit.render(guiGraphics, mouseX, mouseY, partialTick);
+            button(guiGraphics, font, this.outputButton, mouseX, mouseY,
+                    this.outputButton.getValue() ? Kind.MODE : Kind.NORMAL);
         }
         ci.cancel();
     }
 
+    @Inject(method = "onDone", at = @At("HEAD"), cancellable = true)
+    private void betterCommandBlock$verifyBeforeSave(CallbackInfo ci) {
+        if (!this.doneButton.active || !CommandPreset.validCommand(this.betterCommandBlock$getEditedCommandValue())) {
+            ci.cancel();
+            return;
+        }
+        if ((Object) this instanceof CommandBlockItemInventorySync.Editor held
+                && !held.bettercommandblock$target().canApply(this.minecraft)) {
+            this.betterCommandBlock$changedItem = true;
+            ci.cancel();
+            return;
+        }
+        this.betterCommandBlock$syncCommandEditFromMultiline(false);
+    }
+
     @Unique
     private void betterCommandBlock$onMultilineEdited(String value) {
+        if (this.betterCommandBlock$multilineEdit.invalidCommand()) {
+            this.betterCommandBlock$resetHints();
+            return;
+        }
         if (this.betterCommandBlock$syncing) {
             return;
         }
@@ -734,7 +760,8 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
 
     @Unique
     private void betterCommandBlock$syncCommandEditFromMultiline(boolean refreshSuggestions) {
-        if (this.betterCommandBlock$syncing || this.betterCommandBlock$multilineEdit == null) {
+        if (this.betterCommandBlock$syncing || this.betterCommandBlock$multilineEdit == null
+                || this.betterCommandBlock$multilineEdit.invalidCommand()) {
             return;
         }
 
@@ -797,31 +824,6 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
     }
 
     @Unique
-    private void betterCommandBlock$setupTextButton(AbstractWidget widget) {
-        widget.setAlpha(0.0F);
-    }
-
-    @Unique
-    private void betterCommandBlock$renderTextButton(
-            GuiGraphics guiGraphics,
-            ScreenAccessor accessor,
-            AbstractWidget widget,
-            int mouseX,
-            int mouseY,
-            int textColor) {
-        if (!widget.visible) {
-            return;
-        }
-        if (widget.isMouseOver(mouseX, mouseY)) {
-            guiGraphics.fill(widget.getX(), widget.getY(), widget.getX() + widget.getWidth(), widget.getY() + widget.getHeight(), HOVER_BG);
-        }
-        int y = widget.getY() + (widget.getHeight() - 8) / 2;
-        int textWidth = accessor.bettercommandblock$getFont().width(widget.getMessage());
-        int x = widget.getX() + (widget.getWidth() - textWidth) / 2;
-        guiGraphics.drawString(accessor.bettercommandblock$getFont(), widget.getMessage(), x, y, textColor);
-    }
-
-    @Unique
     private void betterCommandBlock$resetDefaultCursor() {
         ScreenAccessor screenAccessor = (ScreenAccessor) this;
         long window = screenAccessor.bettercommandblock$getMinecraft().getWindow().getWindow();
@@ -842,8 +844,44 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
 
         String command = this.betterCommandBlock$multilineEdit.getValue();
         int cursor = this.betterCommandBlock$multilineEdit.getCursorPosition();
+        int firstSpace = command.indexOf(' ');
+        boolean atRoot = firstSpace == -1 || cursor <= firstSpace;
+        String selection = "";
+        if (atRoot) {
+            CommandSuggestions.SuggestionsList popup =
+                    ((CommandSuggestionsStateAccessor) (Object) this.commandSuggestions).bettercommandblock$getSuggestionsList();
+            if (popup != null) {
+                CommandSuggestionsListAccessor rows = (CommandSuggestionsListAccessor) (Object) popup;
+                int index = rows.bettercommandblock$getCurrent();
+                List<Suggestion> suggestions = rows.bettercommandblock$getSuggestionList();
+                if (index >= 0 && index < suggestions.size()) selection = suggestions.get(index).getText();
+            }
+        }
         if (command.equals(this.betterCommandBlock$cachedSyntaxHintCommand)
-                && cursor == this.betterCommandBlock$cachedSyntaxHintCursor) {
+                && cursor == this.betterCommandBlock$cachedSyntaxHintCursor
+                && selection.equals(this.betterCommandBlock$cachedRootSelection)) {
+            return;
+        }
+
+        this.betterCommandBlock$cachedRootSelection = selection;
+        if (atRoot) {
+            // getSmartUsage(root) starts with the first registered command, which
+            // need not even match the prefix. Follow the actual selected row.
+            String first = firstSpace < 0 ? command : command.substring(0, firstSpace);
+            String root = selection.isEmpty() ? first : selection;
+            if (root.startsWith("/")) root = root.substring(1);
+            var connection = screenAccessor.bettercommandblock$getMinecraft().player.connection;
+            var dispatcher = connection.getCommands();
+            var node = dispatcher.getRoot().getChild(root);
+            if (node == null) {
+                this.betterCommandBlock$cachedSyntaxHints = CommandSyntaxHintResolver.State.empty();
+            } else {
+                List<String> branches = List.copyOf(dispatcher.getSmartUsage(node, connection.getSuggestionsProvider()).values());
+                String usage = branches.isEmpty() ? root : root + " " + String.join(" | ", branches);
+                this.betterCommandBlock$cachedSyntaxHints = new CommandSyntaxHintResolver.State(usage, branches, -1);
+            }
+            this.betterCommandBlock$cachedSyntaxHintCommand = command;
+            this.betterCommandBlock$cachedSyntaxHintCursor = cursor;
             return;
         }
 
@@ -901,97 +939,62 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
                             this.betterCommandBlock$extractSyntaxElements(usage)));
         }
 
-        String plainUsage = hints.usageLine();
-        int baseX = this.commandEdit.getX();
+        String usage = hints.usageLine();
+        Font font = accessor.bettercommandblock$getFont();
+        Layout layout = this.betterCommandBlock$layout;
         int y = this.betterCommandBlock$hintBandY;
-        int width = accessor.bettercommandblock$getFont().width(plainUsage);
-        guiGraphics.fill(baseX - 1, y - 1, baseX + width + 3, y + 10, 0x552A2A2A);
-        if (hints.syntaxElements().isEmpty() || hints.activeArgumentIndex() < 0) {
-            guiGraphics.drawString(accessor.bettercommandblock$getFont(), plainUsage, baseX + 1, y, SYNTAX_INACTIVE_COLOR);
+        int left = layout.left();
+        int right = layout.right();
+        Matcher matcher = SYNTAX_ELEMENT_PATTERN.matcher(usage);
+        int active = hints.activeArgumentIndex();
+        int index = 0;
+        int start = -1;
+        int end = -1;
+        while (active >= 0 && matcher.find()) {
+            if (index++ == active) {
+                start = matcher.start();
+                end = matcher.end();
+                break;
+            }
+        }
+        if (start < 0) {
+            guiGraphics.drawString(font, fit(font, usage, layout.inner()), left, y, MUTED, false);
             return;
         }
-        this.betterCommandBlock$renderUsageWithActiveArgument(
-                guiGraphics,
-                accessor,
-                plainUsage,
-                hints.syntaxElements(),
-                hints.activeArgumentIndex(),
-                baseX + 1,
-                y);
-    }
-
-    @Unique
-    private void betterCommandBlock$renderUsageWithActiveArgument(
-            GuiGraphics guiGraphics,
-            ScreenAccessor accessor,
-            String usage,
-            List<String> syntaxElements,
-            int activeIndex,
-            int x,
-            int y) {
-        Matcher matcher = SYNTAX_ELEMENT_PATTERN.matcher(usage);
-        int drawX = x;
-        int lastEnd = 0;
-        int placeholderIndex = 0;
-        while (matcher.find()) {
-            if (matcher.start() > lastEnd) {
-                String literal = usage.substring(lastEnd, matcher.start());
-                guiGraphics.drawString(
-                        accessor.bettercommandblock$getFont(), literal, drawX, y, SYNTAX_INACTIVE_COLOR);
-                drawX += accessor.bettercommandblock$getFont().width(literal);
-            }
-            String token = matcher.group();
-            int color = placeholderIndex == activeIndex ? SYNTAX_ACTIVE_COLOR : SYNTAX_INACTIVE_COLOR;
-            guiGraphics.drawString(accessor.bettercommandblock$getFont(), token, drawX, y, color);
-            drawX += accessor.bettercommandblock$getFont().width(token);
-            lastEnd = matcher.end();
-            placeholderIndex++;
-        }
-        if (lastEnd < usage.length()) {
-            guiGraphics.drawString(
-                    accessor.bettercommandblock$getFont(),
-                    usage.substring(lastEnd),
-                    drawX,
-                    y,
-                    SYNTAX_INACTIVE_COLOR);
-        }
+        String before = usage.substring(0, start);
+        String token = usage.substring(start, end);
+        int tokenWidth = font.width(token);
+        int tokenX = Math.max(left, Math.min(left + font.width(before), right - tokenWidth - 4));
+        guiGraphics.enableScissor(left, y - 1, right, y + 10);
+        guiGraphics.drawString(font, before, tokenX - font.width(before), y, MUTED, false);
+        guiGraphics.drawString(font, token, tokenX, y, AQUA, false);
+        guiGraphics.drawString(font, usage.substring(end), tokenX + tokenWidth, y, MUTED, false);
+        guiGraphics.disableScissor();
     }
 
     @Unique
     private void betterCommandBlock$renderExitFocusHints(
             GuiGraphics guiGraphics, ScreenAccessor accessor, int mouseX, int mouseY, boolean focusedInput) {
-        if (!focusedInput) {
-            this.betterCommandBlock$exitButtonW = 0;
-            this.betterCommandBlock$exitButtonH = 0;
-            return;
-        }
+        Layout layout = this.betterCommandBlock$layout;
+        Font font = accessor.bettercommandblock$getFont();
         int rowY = this.betterCommandBlock$commandLabelY;
-        int buttonSize = 12;
-        int rightPadding = 12;
-        int gap = 6;
-        int rowRight = this.betterCommandBlock$panelX + this.betterCommandBlock$panelW - rightPadding;
-        this.betterCommandBlock$exitButtonW = buttonSize;
-        this.betterCommandBlock$exitButtonH = buttonSize;
-        this.betterCommandBlock$exitButtonX = rowRight - buttonSize;
-        this.betterCommandBlock$exitButtonY = rowY - 2;
-        int hintColor = this.betterCommandBlock$isOverExitFocusButton(mouseX, mouseY) ? TEXT_WHITE : TEXT_GRAY;
-        int hintX =
-                this.betterCommandBlock$exitButtonX
-                        - gap
-                        - accessor.bettercommandblock$getFont().width(EXIT_FOCUS_HINT);
-        guiGraphics.drawString(accessor.bettercommandblock$getFont(), EXIT_FOCUS_HINT, hintX, rowY, hintColor);
-        guiGraphics.fill(
-                this.betterCommandBlock$exitButtonX,
-                this.betterCommandBlock$exitButtonY,
-                this.betterCommandBlock$exitButtonX + this.betterCommandBlock$exitButtonW,
-                this.betterCommandBlock$exitButtonY + this.betterCommandBlock$exitButtonH,
-                this.betterCommandBlock$isOverExitFocusButton(mouseX, mouseY) ? HOVER_BG : 0x552A2A2A);
-        guiGraphics.drawCenteredString(
-                accessor.bettercommandblock$getFont(),
-                EXIT_FOCUS_BUTTON,
-                this.betterCommandBlock$exitButtonX + this.betterCommandBlock$exitButtonW / 2,
-                this.betterCommandBlock$exitButtonY + 2,
-                TEXT_WHITE);
+        int right = layout.right();
+        this.betterCommandBlock$exitButtonW = 0;
+        if (focusedInput) {
+            String hint = fit(font, EXIT_FOCUS_HINT.getString(), layout.inner() / 3);
+            this.betterCommandBlock$exitButtonW = font.width(hint) + 22;
+            this.betterCommandBlock$exitButtonH = 13;
+            this.betterCommandBlock$exitButtonX = right - this.betterCommandBlock$exitButtonW;
+            this.betterCommandBlock$exitButtonY = rowY - 2;
+            boolean over = this.betterCommandBlock$isOverExitFocusButton(mouseX, mouseY);
+            guiGraphics.fill(this.betterCommandBlock$exitButtonX, rowY - 2, right, rowY + 11, over ? HOVER : PANEL);
+            guiGraphics.drawString(font, hint, this.betterCommandBlock$exitButtonX + 4, rowY, over ? TEXT : MUTED, false);
+            guiGraphics.drawString(font, "×", right - 10, rowY, AQUA, false);
+            right = this.betterCommandBlock$exitButtonX - 8;
+        }
+        String count = this.betterCommandBlock$multilineEdit.getValue().length() + " / 32500";
+        int countX = right - font.width(count);
+        if (countX >= layout.left() + 78) guiGraphics.drawString(font, count, countX, rowY, MUTED, false);
     }
 
     @Unique
@@ -1008,35 +1011,14 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         if (this.betterCommandBlock$multilineEdit == null) {
             return;
         }
-        boolean showLower = !focusedInput;
-        if (this.betterCommandBlock$suggestionPane != null) {
-            this.betterCommandBlock$suggestionPane.visible = focusedInput;
-            this.betterCommandBlock$suggestionPane.active = focusedInput;
-        }
-        if (this.betterCommandBlock$suggestionDetailPane != null) {
-            this.betterCommandBlock$suggestionDetailPane.visible = focusedInput;
-            this.betterCommandBlock$suggestionDetailPane.active = focusedInput;
-        }
-        this.previousEdit.setVisible(showLower);
-        this.outputButton.visible = showLower;
-        this.outputButton.active = showLower;
-        this.doneButton.visible = showLower;
-        this.doneButton.active = showLower;
-        this.cancelButton.visible = showLower;
-        this.cancelButton.active = showLower;
-        ScreenAccessor accessor = (ScreenAccessor) this;
-        int lowerThreshold = this.previousEdit.getY() - 12;
-        for (Renderable renderable : accessor.bettercommandblock$getRenderables()) {
-            if (renderable instanceof AbstractWidget widget
-                    && widget != this.betterCommandBlock$multilineEdit
-                    && widget != this.betterCommandBlock$nameEdit
-                    && widget != this.previousEdit
-                    && widget != this.commandEdit
-                    && widget.getY() >= lowerThreshold) {
-                widget.visible = showLower;
-                widget.active = showLower;
-            }
-        }
+        // Only the suggestions and previous output share a slot. Server-owned
+        // controls must keep their enabled state until updateGui arrives.
+        this.betterCommandBlock$suggestionPane.visible = focusedInput;
+        this.betterCommandBlock$suggestionDetailPane.visible = focusedInput;
+        this.previousEdit.setVisible(!focusedInput);
+        this.outputButton.visible = !focusedInput;
+        this.betterCommandBlock$importTabButton.active = this.doneButton.active;
+        this.betterCommandBlock$exportTabButton.active = this.doneButton.active;
     }
 
     @Unique
@@ -1045,9 +1027,15 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
             return;
         }
         Screen screen = (Screen) (Object) this;
-        screen.setFocused((GuiEventListener) null);
+        screen.setFocused(null);
         this.betterCommandBlock$multilineEdit.setFocused(false);
         this.betterCommandBlock$syncLowerAreaVisibility(false);
+        this.betterCommandBlock$resetHints();
+    }
+
+    @Unique
+    private void betterCommandBlock$resetHints() {
+        this.betterCommandBlock$visibleSuggestions = null;
         if (this.betterCommandBlock$suggestionPane != null) {
             this.betterCommandBlock$suggestionPane.clear();
         }
@@ -1055,7 +1043,10 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
             this.betterCommandBlock$suggestionDetailPane.clear();
         }
         this.commandSuggestions.hide();
+        this.betterCommandBlock$lastDetailLines = List.of();
+        this.betterCommandBlock$lastDetailHighlight = -2;
         this.betterCommandBlock$wasInputFocused = false;
+        this.betterCommandBlock$resetDefaultCursor();
     }
 
     @Unique
@@ -1104,10 +1095,7 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
             return;
         }
         if (!this.betterCommandBlock$shouldShowHints()) {
-            this.betterCommandBlock$suggestionPane.clear();
-            if (this.betterCommandBlock$suggestionDetailPane != null) {
-                this.betterCommandBlock$suggestionDetailPane.clear();
-            }
+            if (this.betterCommandBlock$wasInputFocused) this.betterCommandBlock$resetHints();
             return;
         }
 
@@ -1124,35 +1112,34 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
                     detailLines.add(this.betterCommandBlock$toPlainString(sequence));
                 }
             }
-            if (!detailLines.isEmpty()) {
-                if (!detailLines.equals(this.betterCommandBlock$lastDetailLines)) {
-                    this.betterCommandBlock$suggestionDetailPane.setLines(detailLines);
-                    this.betterCommandBlock$lastDetailLines = List.copyOf(detailLines);
-                }
-                int highlight = hints.activeArgumentIndex();
-                if (highlight != this.betterCommandBlock$lastDetailHighlight) {
-                    this.betterCommandBlock$suggestionDetailPane.setHighlightedLine(highlight);
-                    this.betterCommandBlock$lastDetailHighlight = highlight;
-                }
+            if (!detailLines.equals(this.betterCommandBlock$lastDetailLines)) {
+                this.betterCommandBlock$suggestionDetailPane.setLines(detailLines);
+                this.betterCommandBlock$lastDetailLines = List.copyOf(detailLines);
+                this.betterCommandBlock$lastDetailHighlight = -2;
+            }
+            int highlight = hints.activeArgumentIndex();
+            if (highlight != this.betterCommandBlock$lastDetailHighlight) {
+                this.betterCommandBlock$suggestionDetailPane.setHighlightedLine(highlight);
+                this.betterCommandBlock$lastDetailHighlight = highlight;
             }
         }
 
-        CompletableFuture<Suggestions> pending =
-                ((CommandSuggestionsDataAccessor) (Object) this.commandSuggestions).bettercommandblock$getPendingSuggestions();
-        if (pending != null && pending.isDone()) {
-            Suggestions suggestions = pending.join();
-            List<String> lines = new ArrayList<>();
-            for (Suggestion suggestion : suggestions.getList()) {
-                lines.add(suggestion.getText());
+        // Minecraft sorts the Brigadier results before applying an index.
+        // Display that exact list, avoiding a second sort or a stale future.
+        CommandSuggestions.SuggestionsList list =
+                ((CommandSuggestionsStateAccessor) (Object) this.commandSuggestions).bettercommandblock$getSuggestionsList();
+        if (list != this.betterCommandBlock$visibleSuggestions) {
+            this.betterCommandBlock$visibleSuggestions = list;
+            if (list == null) {
+                this.betterCommandBlock$suggestionPane.clear();
+            } else {
+                List<Suggestion> sorted = ((CommandSuggestionsListAccessor) (Object) list).bettercommandblock$getSuggestionList();
+                this.betterCommandBlock$suggestionPane.setSuggestions(sorted.stream().map(Suggestion::getText).toList());
             }
-            this.betterCommandBlock$suggestionPane.setSuggestions(lines);
-            int selected = -1;
-            CommandSuggestions.SuggestionsList list =
-                    ((CommandSuggestionsStateAccessor) (Object) this.commandSuggestions).bettercommandblock$getSuggestionsList();
-            if (list != null) {
-                selected = ((CommandSuggestionsListAccessor) (Object) list).bettercommandblock$getCurrent();
-            }
-            this.betterCommandBlock$suggestionPane.setSelectedIndex(selected);
+        }
+        if (list != null) {
+            this.betterCommandBlock$suggestionPane.setSelectedIndex(
+                    ((CommandSuggestionsListAccessor) (Object) list).bettercommandblock$getCurrent());
         }
     }
 
@@ -1163,7 +1150,8 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         }
         CommandSuggestions.SuggestionsList list =
                 ((CommandSuggestionsStateAccessor) (Object) this.commandSuggestions).bettercommandblock$getSuggestionsList();
-        if (list == null) {
+        if (list == null || list != this.betterCommandBlock$visibleSuggestions) {
+            this.betterCommandBlock$refreshSuggestionPane();
             return;
         }
         CommandSuggestionsListAccessor listAccessor = (CommandSuggestionsListAccessor) (Object) list;
@@ -1234,65 +1222,76 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
             return;
         }
 
-        if (keyCode == 256 && this.betterCommandBlock$shouldShowHints()) {
+        boolean focused = this.betterCommandBlock$shouldShowHints();
+        boolean naming = this.betterCommandBlock$nameEdit != null && this.betterCommandBlock$nameEdit.isFocused();
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && (focused || naming)) {
             this.betterCommandBlock$clearInputFocusAndHints();
             cir.setReturnValue(true);
             return;
         }
-
-        if (keyCode == 258 || keyCode == 264 || keyCode == 265) {
-            Screen screen = (Screen) (Object) this;
-            GuiEventListener previousFocus = screen.getFocused();
-            this.betterCommandBlock$syncCommandEditFromMultiline(false);
-            screen.setFocused(this.commandEdit);
-            boolean handledBySuggestions = this.commandSuggestions.keyPressed(keyCode, scanCode, modifiers);
-            screen.setFocused(this.betterCommandBlock$multilineEdit);
-            if (handledBySuggestions) {
-                String value = this.commandEdit.getValue();
-                int cursor = this.commandEdit.getCursorPosition();
-                if (!value.equals(this.betterCommandBlock$multilineEdit.getValue())
-                        || cursor != this.betterCommandBlock$multilineEdit.getCursorPosition()) {
-                    this.betterCommandBlock$multilineEdit.recordUndoBeforeExternalChange();
-                    this.betterCommandBlock$syncMultilineFromCommandEdit();
-                }
-                ((CommandSuggestionsInputAccessor) (Object) this.commandSuggestions).bettercommandblock$setKeepSuggestions(false);
-                this.commandSuggestions.updateCommandInfo();
-                this.commandSuggestions.showSuggestions(false);
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            if (naming) {
+                this.betterCommandBlock$focusInputAndKeepHints();
                 cir.setReturnValue(true);
-                return;
+            } else if (!this.doneButton.active) {
+                cir.setReturnValue(true);
+            } else if (focused || this.getFocused() == null) {
+                this.onDone();
+                cir.setReturnValue(true);
             }
-            if (previousFocus != null && previousFocus != this.commandEdit) {
-                screen.setFocused(previousFocus);
-            }
+            return;
         }
+        if (keyCode != GLFW.GLFW_KEY_TAB && keyCode != GLFW.GLFW_KEY_DOWN && keyCode != GLFW.GLFW_KEY_UP) return;
+        if (!focused || this.betterCommandBlock$multilineEdit.invalidCommand()) {
+            cir.setReturnValue(super.keyPressed(keyCode, scanCode, modifiers));
+            return;
+        }
+
+        this.betterCommandBlock$syncCommandEditFromMultiline(false);
+        this.setFocused(this.commandEdit);
+        boolean handled;
+        try {
+            handled = this.commandSuggestions.keyPressed(keyCode, scanCode, modifiers);
+        } finally {
+            this.setFocused(this.betterCommandBlock$multilineEdit);
+        }
+        if (!handled) {
+            cir.setReturnValue(super.keyPressed(keyCode, scanCode, modifiers));
+            return;
+        }
+        String value = this.commandEdit.getValue();
+        int cursor = this.commandEdit.getCursorPosition();
+        if (!value.equals(this.betterCommandBlock$multilineEdit.getValue())
+                || cursor != this.betterCommandBlock$multilineEdit.getCursorPosition()) {
+            this.betterCommandBlock$multilineEdit.recordUndoBeforeExternalChange();
+            this.betterCommandBlock$syncMultilineFromCommandEdit();
+            ((CommandSuggestionsInputAccessor) (Object) this.commandSuggestions).bettercommandblock$setKeepSuggestions(false);
+            this.commandSuggestions.updateCommandInfo();
+            this.commandSuggestions.showSuggestions(false);
+        }
+        // Cycling an existing list must not rebuild it and jump back to row 0.
+        this.betterCommandBlock$refreshSuggestionPane();
+        cir.setReturnValue(true);
     }
 
-    @Inject(method = "onClose()V", at = @At("HEAD"))
-    private void betterCommandBlock$onClose(CallbackInfo ci) {
+    @Override
+    public void onClose() {
         this.betterCommandBlock$resetDefaultCursor();
         if (this.betterCommandBlock$suggestionPane != null) {
             this.betterCommandBlock$suggestionPane.resetInteractionState();
         }
         MouseInputCleanup.clearAllMouseState(Minecraft.getInstance());
+        super.onClose();
     }
 
-    @Inject(method = "mouseReleased(DDI)Z", at = @At("HEAD"), cancellable = true)
-    private void betterCommandBlock$injectMouseReleased(
-            double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> cir) {
-        if (button != 0 || this.betterCommandBlock$multilineEdit == null) {
-            return;
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        boolean handled = super.mouseReleased(mouseX, mouseY, button);
+        if (button == 0 && this.betterCommandBlock$suggestionPane != null) {
+            handled |= this.betterCommandBlock$suggestionPane.mouseReleased(mouseX, mouseY, button);
+            handled |= this.betterCommandBlock$suggestionDetailPane.mouseReleased(mouseX, mouseY, button);
         }
-
-        boolean handled = false;
-        if (this.betterCommandBlock$suggestionPane != null && this.betterCommandBlock$suggestionPane.visible) {
-            handled = this.betterCommandBlock$suggestionPane.mouseReleased(mouseX, mouseY, button) || handled;
-        }
-        if (this.betterCommandBlock$suggestionDetailPane != null && this.betterCommandBlock$suggestionDetailPane.visible) {
-            handled = this.betterCommandBlock$suggestionDetailPane.mouseReleased(mouseX, mouseY, button) || handled;
-        }
-        if (handled) {
-            cir.setReturnValue(true);
-        }
+        return handled;
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
@@ -1300,8 +1299,8 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         if (button != 0 || this.betterCommandBlock$multilineEdit == null) {
             return;
         }
-        if (this.betterCommandBlock$nameEdit != null && this.betterCommandBlock$nameEdit.isMouseOver(mouseX, mouseY)) {
-            this.betterCommandBlock$focusNameEdit();
+        if (this.betterCommandBlock$commandTabButton.isMouseOver(mouseX, mouseY)) {
+            this.betterCommandBlock$focusInputAndKeepHints();
             cir.setReturnValue(true);
             return;
         }
@@ -1323,10 +1322,9 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
             return;
         }
         boolean overMultiline = this.betterCommandBlock$multilineEdit.isMouseOver(mouseX, mouseY);
-        boolean overName = this.betterCommandBlock$nameEdit != null && this.betterCommandBlock$nameEdit.isMouseOver(mouseX, mouseY);
-        if (!overMultiline && !overName) {
-            this.betterCommandBlock$clearInputFocusAndHints();
-        }
+        if (!overMultiline) this.betterCommandBlock$clearInputFocusAndHints();
+        // Route to visible widgets. Vanilla's hidden suggestions popup has a different hit box.
+        cir.setReturnValue(super.mouseClicked(mouseX, mouseY, button));
     }
 
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
@@ -1342,9 +1340,7 @@ public abstract class AbstractCommandBlockEditScreenMixin implements AbstractCom
         if (this.betterCommandBlock$suggestionDetailPane != null && this.betterCommandBlock$suggestionDetailPane.visible) {
             handled = this.betterCommandBlock$suggestionDetailPane.mouseScrolled(mouseX, mouseY, scrollDelta) || handled;
         }
-        if (handled) {
-            this.betterCommandBlock$focusInputAndKeepHints();
-            cir.setReturnValue(true);
-        }
+        if (handled) this.betterCommandBlock$focusInputAndKeepHints();
+        cir.setReturnValue(handled || super.mouseScrolled(mouseX, mouseY, scrollDelta));
     }
 }

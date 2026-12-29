@@ -1,10 +1,9 @@
 package com.zhuhongming.bettercommandblock.client.widget;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * Single-line variant of {@link BetterCommandMultiLineEditBox} with the same visual style.
@@ -19,7 +18,7 @@ public class BetterCommandSingleLineEditBox extends BetterCommandMultiLineEditBo
             int width,
             Component placeholder,
             Component narration) {
-        super(minecraft, font, x, y, width, 18, placeholder, narration);
+        super(minecraft, font, x, y, width, 18, placeholder, narration, true);
         this.setCharacterLimit(128);
     }
 
@@ -39,8 +38,9 @@ public class BetterCommandSingleLineEditBox extends BetterCommandMultiLineEditBo
     }
 
     @Override
-    protected Style plainLiteralStyle() {
-        return Style.EMPTY.withColor(ChatFormatting.WHITE);
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) return true;
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

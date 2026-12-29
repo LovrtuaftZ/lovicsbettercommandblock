@@ -1,5 +1,6 @@
 package com.zhuhongming.bettercommandblock.client.widget;
 
+import static com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.*;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -14,15 +15,15 @@ import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 public class BetterReadonlyWrapPane extends AbstractWidget {
-    private static final int BG_COLOR = 0xCC1F1F1F;
-    private static final int TRACK_COLOR = 0x553D3D3D;
-    private static final int THUMB_COLOR = 0xAA8A8A8A;
-    private static final int TEXT_COLOR = 0xEDEDED;
-    private static final int HIGHLIGHT_BG_COLOR = 0xA07A6400;
-    private static final int HIGHLIGHT_TEXT_COLOR = 0xFFFF55;
-    private static final int LINE_HEIGHT = 10;
+    private static final int BG_COLOR = FIELD;
+    private static final int TRACK_COLOR = EDGE;
+    private static final int THUMB_COLOR = MUTED;
+    private static final int TEXT_COLOR = TEXT;
+    private static final int HIGHLIGHT_BG_COLOR = ACTIVE;
+    private static final int HIGHLIGHT_TEXT_COLOR = AQUA;
+    private static final int LINE_HEIGHT = 11;
     private static final int PADDING = 4;
-    private static final int SCROLLBAR_SIZE = 6;
+    private static final int SCROLLBAR_SIZE = 4;
 
     private final Font font;
     private final List<String> sourceLines = new ArrayList<>();
@@ -47,6 +48,7 @@ public class BetterReadonlyWrapPane extends AbstractWidget {
     }
 
     public void clear() {
+        this.draggingV = false;
         this.sourceLines.clear();
         this.wrappedLines.clear();
         this.wrappedSourceLineIndexes.clear();
@@ -91,7 +93,7 @@ public class BetterReadonlyWrapPane extends AbstractWidget {
                 if (highlighted) {
                     guiGraphics.fill(this.getX() + 1, y - 1, contentRight - 1, y + LINE_HEIGHT, HIGHLIGHT_BG_COLOR);
                 }
-                guiGraphics.drawString(this.font, line, this.getX() + PADDING, y, highlighted ? HIGHLIGHT_TEXT_COLOR : TEXT_COLOR);
+                guiGraphics.drawString(this.font, line, this.getX() + PADDING, y, highlighted ? HIGHLIGHT_TEXT_COLOR : TEXT_COLOR, false);
             }
             y += LINE_HEIGHT;
         }
@@ -162,7 +164,7 @@ public class BetterReadonlyWrapPane extends AbstractWidget {
 
     @Override
     public void updateWidgetNarration(NarrationElementOutput narrationElementOutput) {
-        narrationElementOutput.add(NarratedElementType.TITLE, Component.literal("Suggestion details"));
+        narrationElementOutput.add(NarratedElementType.TITLE, Component.translatable("bettercommandblock.studio.details"));
     }
 
     private void wrapLine(String source, int maxWidth, int sourceLineIndex, List<String> output, List<Integer> sourceIndexes) {
@@ -185,7 +187,7 @@ public class BetterReadonlyWrapPane extends AbstractWidget {
 
     private void rebuildWrappedLines() {
         PaneLayout layout = this.layout();
-        int maxWidth = Math.max(8, layout.contentWidth - PADDING * 2);
+        int maxWidth = Math.max(8, this.width - SCROLLBAR_SIZE - PADDING * 2);
         int previousScroll = this.scrollY;
         this.wrappedLines.clear();
         this.wrappedSourceLineIndexes.clear();

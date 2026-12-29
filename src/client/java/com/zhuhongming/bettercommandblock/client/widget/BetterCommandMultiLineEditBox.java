@@ -1,6 +1,7 @@
 package com.zhuhongming.bettercommandblock.client.widget;
 
 import com.zhuhongming.bettercommandblock.mixin.MultilineTextFieldAccessor;
+import com.zhuhongming.bettercommandblock.preset.CommandPreset;
 import com.zhuhongming.bettercommandblock.mixin.MultilineTextFieldStringViewAccessor;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
@@ -9,7 +10,7 @@ import com.mojang.brigadier.context.ParsedArgument;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import net.minecraft.ChatFormatting;
+import static com.zhuhongming.bettercommandblock.client.CommandBlockScreenLayouts.*;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -19,24 +20,20 @@ import net.minecraft.client.gui.components.MultilineTextField;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderType;
 import org.lwjgl.glfw.GLFW;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 
 public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
-    private static final int CURSOR_INSERT_COLOR = -3092272;
-    private static final int TEXT_COLOR = -2039584;
-    private static final int PLACEHOLDER_TEXT_COLOR = -857677600;
-    private static final Style UNPARSED_STYLE = Style.EMPTY.withColor(ChatFormatting.RED);
-    private static final Style LITERAL_STYLE = Style.EMPTY.withColor(ChatFormatting.GRAY);
+    private static final Style UNPARSED_STYLE = Style.EMPTY.withColor(0xff8794);
+    private static final Style LITERAL_STYLE = Style.EMPTY.withColor(TEXT & 0xffffff);
     private static final List<Style> ARGUMENT_STYLES = List.of(
-            Style.EMPTY.withColor(ChatFormatting.AQUA),
-            Style.EMPTY.withColor(ChatFormatting.YELLOW),
-            Style.EMPTY.withColor(ChatFormatting.GREEN),
-            Style.EMPTY.withColor(ChatFormatting.LIGHT_PURPLE),
-            Style.EMPTY.withColor(ChatFormatting.GOLD));
+            Style.EMPTY.withColor(AQUA & 0xffffff),
+            Style.EMPTY.withColor(0xffca86),
+            Style.EMPTY.withColor(0x8ebcff),
+            Style.EMPTY.withColor(0xc7a3ff),
+            Style.EMPTY.withColor(0x90e39e));
 
     private final Minecraft minecraft;
     private final Font font;
@@ -46,8 +43,11 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
 
     private Consumer<String> valueListener = value -> {};
     private final CommandTextUndoHistory undoHistory = new CommandTextUndoHistory();
+    private final boolean singleLine;
+    private int horizontalScroll;
     private int frame;
     private boolean hasError;
+    private boolean invalidCommand;
     private boolean restoringSnapshot;
     private boolean suppressUndoRecording;
 
@@ -60,11 +60,19 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
             int height,
             Component placeholder,
             Component narration) {
+        this(minecraft, font, x, y, width, height, placeholder, narration, false);
+    }
+
+    protected BetterCommandMultiLineEditBox(
+            Minecraft minecraft, Font font, int x, int y, int width, int height,
+            Component placeholder, Component narration, boolean singleLine) {
         super(x, y, width, height, narration);
+        this.singleLine = singleLine;
         this.minecraft = minecraft;
         this.font = font;
         this.placeholder = placeholder;
-        this.textField = new MultilineTextField(font, width - this.totalInnerPadding());
+        // Name fields are limited to 128 characters and scroll horizontally.
+        this.textField = new MultilineTextField(font, singleLine ? 8192 : width - this.totalInnerPadding());
         this.textField.setCursorListener(this::scrollToCursor);
         this.textField.setValueListener(value -> {
             this.refreshSyntaxState(value);
@@ -81,8 +89,7 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
     }
 
     public void setValue(String value) {
-        this.textField.setValue(value);
-        this.refreshSyntaxState(this.textField.value());
+        this.textField.setValue(this.singleLine ? this.oneLine(value) : value);
     }
 
     /** 由同步逻辑写入时调用，不记入撤销栈。 */
@@ -174,7 +181,36 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
         if (this.shouldRecordUndoBeforeKey(keyCode)) {
             this.recordUndoSnapshot();
         }
+        if (Screen.isPaste(keyCode)) {
+            this.pasteText(this.minecraft.keyboardHandler.getClipboard());
+            return true;
+        }
         return this.textField.keyPressed(keyCode);
+    }
+
+    private void pasteText(String clipboard) {
+        // Vanilla truncates the insertion before subtracting the selected text.
+        // Replace the selection first, so Ctrl+A followed by paste keeps the full draft.
+        String text = this.singleLine ? this.oneLine(clipboard)
+                : clipboard.replace("\r\n", "\n").replace('\r', '\n');
+        String inserted = SharedConstants.filterText(text, !this.singleLine);
+        int cursor = this.getCursorPosition();
+        int anchor = this.fieldAccessor().bettercommandblock$getSelectCursor();
+        int start = Math.min(cursor, anchor);
+        int end = Math.max(cursor, anchor);
+        String previous = this.getValue();
+        int room = this.textField.characterLimit() - previous.length() + end - start;
+        if (inserted.length() > room) inserted = inserted.substring(0, room);
+        this.setValue(previous.substring(0, start) + inserted + previous.substring(end));
+        this.setCursorPosition(start + inserted.length());
+    }
+
+    public boolean invalidCommand() {
+        return this.invalidCommand;
+    }
+
+    private String oneLine(String value) {
+        return value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ');
     }
 
     @Override
@@ -192,13 +228,9 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
         MultilineTextFieldAccessor accessor = this.fieldAccessor();
         String text = this.textField.value();
         if (text.isEmpty() && !this.isFocused()) {
-            guiGraphics.drawWordWrap(
-                    this.font,
-                    this.placeholder,
-                    this.getX() + this.innerPadding(),
-                    this.getY() + this.innerPadding(),
-                    this.width - this.totalInnerPadding(),
-                    PLACEHOLDER_TEXT_COLOR);
+            String hint = fit(this.font, this.placeholder.getString(), this.width - this.totalInnerPadding());
+            guiGraphics.drawString(this.font, hint,
+                    this.getX() + this.innerPadding(), this.getY() + this.innerPadding(), MUTED, false);
             return;
         }
 
@@ -212,13 +244,13 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
         for (Object line : accessor.bettercommandblock$getDisplayLines()) {
             boolean lineVisible = this.withinContentAreaTopBottom(lineY, lineY + 9);
             if (lineVisible) {
-                int drawX = this.getX() + this.innerPadding();
+                int drawX = this.getX() + this.innerPadding() - this.horizontalScroll;
                 int lineStart = this.getLineBeginIndex(line);
                 int lineEnd = this.getLineEndIndex(line);
                 if (drawCursor && cursorInText && cursor >= lineStart && cursor <= lineEnd) {
                     drawX = this.drawStyledRange(guiGraphics, text, lineStart, cursor, drawX, lineY);
                     cursorX = drawX - 1;
-                    guiGraphics.fill(cursorX, lineY - 1, cursorX + 1, lineY + 10, CURSOR_INSERT_COLOR);
+                    guiGraphics.fill(cursorX, lineY - 1, cursorX + 1, lineY + 10, AQUA);
                     drawX = this.drawStyledRange(guiGraphics, text, cursor, lineEnd, drawX, lineY);
                     cursorY = lineY;
                 } else {
@@ -231,13 +263,13 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
         }
 
         if (drawCursor && !cursorInText && this.withinContentAreaTopBottom(cursorY, cursorY + 9)) {
-            guiGraphics.drawString(this.font, "_", cursorX, cursorY, CURSOR_INSERT_COLOR);
+            guiGraphics.drawString(this.font, "_", cursorX, cursorY, AQUA, false);
         }
 
         if (this.textField.hasSelection()) {
             int selectedBegin = Math.min(accessor.bettercommandblock$getCursor(), accessor.bettercommandblock$getSelectCursor());
             int selectedEnd = Math.max(accessor.bettercommandblock$getCursor(), accessor.bettercommandblock$getSelectCursor());
-            int baseX = this.getX() + this.innerPadding();
+            int baseX = this.getX() + this.innerPadding() - this.horizontalScroll;
             int y = this.getY() + this.innerPadding();
             for (Object line : accessor.bettercommandblock$getDisplayLines()) {
                 int lineBegin = this.getLineBeginIndex(line);
@@ -257,7 +289,7 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
                     } else {
                         right = this.font.width(text.substring(lineBegin, selectedEnd));
                     }
-                    guiGraphics.fill(RenderType.guiTextHighlight(), baseX + left, y, baseX + right, y + 9, -16776961);
+                    guiGraphics.fill(baseX + left, y, baseX + right, y + 9, 0x604aafd5);
                 }
                 y += 9;
             }
@@ -265,19 +297,23 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
     }
 
     @Override
-    protected void renderDecorations(GuiGraphics guiGraphics) {
-        super.renderDecorations(guiGraphics);
-        if (this.textField.hasCharacterLimit()) {
-            int limit = this.textField.characterLimit();
-            Component component =
-                    Component.translatable("gui.multiLineEditBox.character_limit", this.textField.value().length(), limit);
-            guiGraphics.drawString(
-                    this.font,
-                    component,
-                    this.getX() + this.width - this.font.width(component),
-                    this.getY() + this.height + 4,
-                    10526880);
-        }
+    protected void renderBackground(GuiGraphics g) {
+        int x = this.getX(), y = this.getY();
+        g.fill(x, y, x + this.width, y + this.height, FIELD);
+        g.fill(x, y + this.height - 1, x + this.width, y + this.height, this.isFocused() ? AQUA : EDGE);
+    }
+
+    @Override
+    protected void renderDecorations(GuiGraphics g) {
+        // AbstractScrollWidget handles dragging in the gutter to the right.
+        if (!this.scrollbarVisible()) return;
+        int x = this.getX() + this.width + 1;
+        int y = this.getY();
+        int max = this.getMaxScrollAmount();
+        int thumb = Math.min(this.height, Math.max(32, this.height * this.height / (this.height + max)));
+        int top = y + (int) (this.scrollAmount() * (this.height - thumb) / Math.max(1, max));
+        g.fill(x, y, x + 4, y + this.height, EDGE);
+        g.fill(x, top, x + 4, top + thumb, MUTED);
     }
 
     @Override
@@ -304,8 +340,9 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
 
     protected void refreshSyntaxState(String command) {
         this.styledRanges.clear();
-        this.hasError = false;
-        if (this.minecraft.player == null || this.minecraft.player.connection == null) {
+        this.invalidCommand = !CommandPreset.validCommand(command);
+        this.hasError = this.invalidCommand;
+        if (this.invalidCommand || this.minecraft.player == null || this.minecraft.player.connection == null) {
             return;
         }
 
@@ -347,8 +384,8 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
                 segmentEnd++;
             }
             String segment = fullText.substring(cursor, segmentEnd);
-            int color = style.getColor() != null ? style.getColor().getValue() : TEXT_COLOR;
-            guiGraphics.drawString(this.font, segment, x, y, color);
+            int color = style.getColor() != null ? style.getColor().getValue() : TEXT;
+            guiGraphics.drawString(this.font, segment, x, y, color, false);
             x += this.font.width(segment);
             cursor = segmentEnd;
         }
@@ -372,6 +409,15 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
     }
 
     private void scrollToCursor() {
+        if (this.singleLine) {
+            String value = this.textField.value();
+            int cursor = Math.min(value.length(), this.textField.cursor());
+            int edge = this.font.width(value.substring(0, cursor));
+            int view = Math.max(1, this.width - this.totalInnerPadding() - 3);
+            int max = Math.max(0, this.font.width(value) - view);
+            this.horizontalScroll = Math.min(max, Math.max(edge - view, Math.min(edge, this.horizontalScroll)));
+            return;
+        }
         MultilineTextFieldAccessor accessor = this.fieldAccessor();
         double scroll = this.scrollAmount();
         Object topLine = this.getLineViewObject((int) (scroll / 9.0D), accessor);
@@ -391,7 +437,7 @@ public class BetterCommandMultiLineEditBox extends AbstractScrollWidget {
     }
 
     private void seekCursorScreen(double mouseX, double mouseY) {
-        double x = mouseX - this.getX() - this.innerPadding();
+        double x = mouseX - this.getX() - this.innerPadding() + this.horizontalScroll;
         double y = mouseY - this.getY() - this.innerPadding() + this.scrollAmount();
         this.textField.seekCursorToPoint(x, y);
     }

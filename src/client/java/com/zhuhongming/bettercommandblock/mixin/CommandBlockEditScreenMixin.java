@@ -17,7 +17,34 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(CommandBlockEditScreen.class)
-public abstract class CommandBlockEditScreenMixin implements CommandBlockEditScreenModeAccess {
+public abstract class CommandBlockEditScreenMixin implements CommandBlockEditScreenModeAccess, CommandBlockScreenLayouts.ModeSource {
+
+    @Shadow
+    private CommandBlockEntity.Mode mode;
+
+    @Shadow
+    private boolean conditional;
+
+    @Shadow
+    private boolean autoexec;
+
+    @Shadow
+    private void enableControls(boolean enabled) { throw new AssertionError(); }
+
+    @Unique
+    private boolean betterCommandBlock$receivedBlockData;
+
+    @Unique
+    @Override
+    public CommandBlockEntity.Mode bettercommandblock$getEditedMode() { return this.mode; }
+
+    @Unique
+    @Override
+    public boolean bettercommandblock$isEditedConditional() { return this.conditional; }
+
+    @Unique
+    @Override
+    public boolean bettercommandblock$isEditedAutomatic() { return this.autoexec; }
 
     @Shadow
     private CycleButton<CommandBlockEntity.Mode> modeButton;
@@ -38,19 +65,35 @@ public abstract class CommandBlockEditScreenMixin implements CommandBlockEditScr
 
     @Inject(method = "init", at = @At("TAIL"))
     private void betterCommandBlock$relayoutButtons(CallbackInfo ci) {
+        AbstractCommandBlockEditScreenAccess editor = (AbstractCommandBlockEditScreenAccess) this;
+        if (editor.bettercommandblock$shouldRestoreItemModeFields()) {
+            this.bettercommandblock$applyImportedModeFields(editor.bettercommandblock$getSavedMode(),
+                    editor.bettercommandblock$getSavedConditional(), editor.bettercommandblock$getSavedAutomatic());
+        }
+        editor.bettercommandblock$applyExportReturnRestore();
+        this.enableControls(this.betterCommandBlock$receivedBlockData);
         CommandBlockScreenLayouts.relayoutModeButtons(
                 (ScreenAccessor) this, this.modeButton, this.conditionalButton, this.autoexecButton);
     }
 
     @Inject(method = "updateGui", at = @At("TAIL"))
     private void betterCommandBlock$syncCustomFieldsAfterUpdateGui(CallbackInfo ci) {
+        this.betterCommandBlock$receivedBlockData = true;
         ((AbstractCommandBlockEditScreenAccess) this).bettercommandblock$refreshEditorFieldsFromSource();
+    }
+
+    @Inject(method = "resize", at = @At("TAIL"))
+    private void betterCommandBlock$restoreControlsAfterResize(CallbackInfo ci) {
+        this.enableControls(this.betterCommandBlock$receivedBlockData);
     }
 
     @Override
     @Unique
     public void bettercommandblock$applyImportedModeFields(
             CommandBlockEntity.Mode mode, boolean conditional, boolean autoexec) {
+        this.mode = mode;
+        this.conditional = conditional;
+        this.autoexec = autoexec;
         if (this.modeButton != null) {
             this.modeButton.setValue(mode);
         }
