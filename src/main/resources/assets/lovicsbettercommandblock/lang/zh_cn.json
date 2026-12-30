@@ -67,7 +67,7 @@
   "screen.lovicsbettercommandblock.preset_export.replace": "覆盖已有文件 %s？",
   "screen.lovicsbettercommandblock.preset_export.too_long": "指令过长，上限 %s 字符",
   "screen.lovicsbettercommandblock.preset_export.no_match": "未找到对应图标",
-  "screen.lovicsbettercommandblock.example.spark": "星芒散落",
+  "screen.lovicsbettercommandblock.example.spark": "星光散落",
   "screen.lovicsbettercommandblock.example.title": "欢迎横幅",
   "screen.lovicsbettercommandblock.example.time": "查询时间",
   "lovicsbettercommandblock.preset.unsupported": "当前服务器不支持指令预设，请先更新服务端的 Better Command Block。",

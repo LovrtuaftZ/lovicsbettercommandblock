@@ -12,16 +12,16 @@ public class CommandPresetTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     private static CommandPreset sample(String name) {
-        return new CommandPreset(name, "tellraw @a {\"text\":\"星芒 <✓>\"}", "chain",
+        return new CommandPreset(name, "tellraw @a {\"text\":\"星光 <✓>\"}", "chain",
                 "minecraft:clock", false, "", "command", true, true);
     }
 
     @Test public void nestedRoundTripKeepsAllFields() throws Exception {
         Path root = temporary.getRoot().toPath();
-        CommandPreset old = sample("星芒");
+        CommandPreset old = sample("星光");
         Path path = CommandPresets.writeNew(root.resolve("A/目录"), old);
         CommandPreset loaded = CommandPresetManager.readCustomPreset(root, path).orElseThrow();
-        assertEquals("A/目录/星芒", loaded.getFileStem());
+        assertEquals("A/目录/星光", loaded.getFileStem());
         assertEquals(old.getCommand(), loaded.getCommand());
         assertEquals(old.getBlockType(), loaded.getBlockType());
         assertEquals(old.getIcon(), loaded.getIcon());
@@ -67,7 +67,7 @@ public class CommandPresetTest {
         assertTrue(CommandPresets.matches(preset, "晨光"));
         assertTrue(CommandPresets.matches(preset, "glow "));
         assertTrue(CommandPresets.matches(preset, " TELLRAW @a"));
-        assertTrue(CommandPresets.matches(preset, "星芒"));
+        assertTrue(CommandPresets.matches(preset, "星光"));
         assertFalse(CommandPresets.matches(preset, "minecraft:clock"));
     }
 

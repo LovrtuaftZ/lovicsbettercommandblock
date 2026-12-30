@@ -79,8 +79,8 @@ public final class ForgeCompatibilityTest {
         CompoundTag clear = CommandBlockNameSync.updateTag(null);
         require(CommandBlockNameSync.isNameOnly(clear) && CommandBlockItemData.parseBlockEntityDisplayName(clear) == null,
                 "clear name without touching the command");
-        CompoundTag name = CommandBlockNameSync.chunkTag(Component.literal("{星芒"));
-        require(name.size() == 1 && "{星芒".equals(CommandBlockItemData.parseBlockEntityDisplayName(name).getString()),
+        CompoundTag name = CommandBlockNameSync.chunkTag(Component.literal("{星光"));
+        require(name.size() == 1 && "{星光".equals(CommandBlockItemData.parseBlockEntityDisplayName(name).getString()),
                 "public name is plain text");
         name.putString("Command", "time query gametime");
         name.putString("LastOutput", "private");
@@ -93,7 +93,7 @@ public final class ForgeCompatibilityTest {
     private static void checkPackets() {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            var rename = new SetCommandBlockCustomNamePacket(new BlockPos(-12, 72, 25), "星芒");
+            var rename = new SetCommandBlockCustomNamePacket(new BlockPos(-12, 72, 25), "星光");
             SetCommandBlockCustomNamePacket.encode(rename, buffer);
             require(rename.equals(SetCommandBlockCustomNamePacket.decode(buffer)), "rename round trip");
             var request = new GiveCommandPresetPacket("环".repeat(128));

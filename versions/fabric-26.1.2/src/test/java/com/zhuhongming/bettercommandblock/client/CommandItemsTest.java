@@ -95,7 +95,7 @@ public class CommandItemsTest {
     @Test public void renameCodecIsBounded() {
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            Rename input = new Rename(new BlockPos(312, 42, -92), -1, "星芒");
+            Rename input = new Rename(new BlockPos(312, 42, -92), -1, "星光");
             Rename.CODEC.encode(buf, input);
             assertEquals(input, Rename.CODEC.decode(buf));
             assertThrows(io.netty.handler.codec.EncoderException.class, () ->

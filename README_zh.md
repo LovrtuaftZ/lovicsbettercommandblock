@@ -26,7 +26,7 @@
 
 同一实例只放表中对应的一个文件。升级前移出旧 BCB。联机时建议客户端与服务端使用匹配的构建，以支持自定义名称等功能。模板保存在实例的 `config/viccolor/custom/`，单装 BCB 也可使用。
 
-## 与 VicColor-星芒联动
+## 与 VicColor 联动
 
 ![联装后的指令预设，左上方为粒子编辑器入口](docs/images/presets.png)
 
@@ -36,7 +36,7 @@
 | BCB + 支持联动的 VicColor 2.0.0 | 打开指令预设，点击「粒子编辑器」进入工作台，Esc 返回原搜索结果 |
 | VicColor | 直接打开粒子编辑器 |
 
-选装 VicColor-星芒后，可用 `/vicpreview` 直接打开工作台，`/vicpreview menu` 打开粒子预设。导入指令时只显示与当前编辑相关的操作。
+选装 VicColor 后，可用 `/vicpreview` 直接打开工作台，`/vicpreview menu` 打开粒子预设。导入指令时只显示与当前编辑相关的操作。
 
 ## 编辑、复用与分享
 
