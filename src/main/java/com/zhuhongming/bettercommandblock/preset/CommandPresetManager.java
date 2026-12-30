@@ -57,7 +57,7 @@ public final class CommandPresetManager {
         try {
             Files.createDirectories(customDir);
         } catch (IOException exception) {
-            LOGGER.error("Failed to create PVIC custom preset directory: {}", customDir, exception);
+            LOGGER.error("Cannot create the preset folder ({})", exception.getClass().getSimpleName());
             return;
         }
 
@@ -68,7 +68,7 @@ public final class CommandPresetManager {
                     .sorted(Comparator.naturalOrder())
                     .forEach(path -> readCustomPreset(path).ifPresent(customPresets::add));
         } catch (IOException exception) {
-            LOGGER.error("Failed to read PVIC presets from {}", customDir, exception);
+            LOGGER.error("Cannot read presets ({})", exception.getClass().getSimpleName());
         }
         for (CommandPreset preset : customPresets) {
             customByKey.put(preset.fileKey(), preset);
@@ -111,7 +111,7 @@ public final class CommandPresetManager {
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             PresetFileData data = GSON.fromJson(reader, PresetFileData.class);
             if (data == null) {
-                LOGGER.warn("PVIC preset file is empty: {}", path);
+                LOGGER.warn("Skipped an empty PVIC preset");
                 return Optional.empty();
             }
             CommandPreset preset = new CommandPreset(
@@ -125,12 +125,12 @@ public final class CommandPresetManager {
                     data.conditional,
                     data.alwaysActive);
             if (!preset.isValid()) {
-                LOGGER.warn("PVIC preset missing required fields: {}", path);
+                LOGGER.warn("Skipped an incomplete PVIC preset");
                 return Optional.empty();
             }
             return Optional.of(preset);
         } catch (IOException | JsonParseException exception) {
-            LOGGER.error("Failed to load PVIC preset: {}", path, exception);
+            LOGGER.error("Cannot load preset ({})", exception.getClass().getSimpleName());
             return Optional.empty();
         }
     }

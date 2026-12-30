@@ -5,7 +5,7 @@
   "name": "${mod_name}",
   "description": "Enhances the command block GUI with a multiline editor, syntax highlighting, presets (.pvic), custom names, in-hand editing, and Alt+C block coordinate copy.",
   "authors": [
-    "ZhuHongMing"
+    "Lovic"
   ],
   "contact": {
     "homepage": "https://modrinth.com/project/lovics-better-command-block",

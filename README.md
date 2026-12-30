@@ -69,7 +69,9 @@ Use the import action to load a `.pvic` template into the editor. Check the name
 
 [Source and build instructions in Chinese](编译与导出.md) · [Chinese changelog](更新日志（面向用户）.md)
 
-## License & Contact
+## License and support
 
 - Lovic · [GitHub Issues](https://github.com/LovrtuaftZ/lovicsbettercommandblock/issues)
 - [MIT License](LICENSE)
+
+For bug reports, share only a redacted stack trace. Keep launcher reports, commands, player data and saves private.

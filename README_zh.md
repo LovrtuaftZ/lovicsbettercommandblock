@@ -56,5 +56,7 @@
 
 [编译与验证](编译与导出.md) · [反馈问题](https://github.com/LovrtuaftZ/lovicsbettercommandblock/issues)
 
-- 作者 Lovic · [GitHub Issues](https://github.com/LovrtuaftZ/lovicsbettercommandblock/issues)
+- 作者 Lovic
 - [MIT License](LICENSE)
+
+反馈时请只提供脱敏的错误片段，勿上传完整启动器报告、私人命令、玩家资料或存档。

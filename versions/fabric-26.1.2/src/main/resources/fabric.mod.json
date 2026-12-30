@@ -5,7 +5,7 @@
   "name": "Lovic's Better Command Block",
   "description": "Enhances the command block GUI with a multiline editor, syntax highlighting, presets (.pvic), custom names, in-hand editing, and Alt+C block coordinate copy.",
   "authors": [
-    "ZhuHongMing"
+    "Lovic"
   ],
   "contact": {
     "sources": "https://github.com/LovrtuaftZ/lovicsbettercommandblock",
